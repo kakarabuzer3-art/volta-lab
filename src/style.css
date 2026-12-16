@@ -558,3 +558,40 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 6
 .ll-ohm { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-control); }
 .ll-ohm-title { margin: 0 0 6px; font: 700 var(--fs-body) var(--font-ui); color: var(--text-primary); }
 .lib-group { margin-top: 14px; }
+
+
+/* ------------------------------------------------------------ Lab equipment tray + Recycle Bin (bottom centre; hidden while the Workbench panel is open) */
+.lab-dock { position: absolute; z-index: 20; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; max-width: calc(100vw - 24px); padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(12, 18, 26, 0.9); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45); color: var(--text-primary); }
+body:has(#workbench:not([hidden])) .lab-dock { display: none; }
+.dock-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, 0.03); }
+.dock-item[hidden] { display: none; }
+.dock-item.is-used .dock-name { opacity: 0.7; }
+.dock-grip { display: grid; place-items: center; width: 32px; min-height: 44px; border-radius: 6px; cursor: grab; touch-action: none; user-select: none; color: var(--text-secondary); }
+.dock-grip:hover { background: rgba(96, 199, 242, 0.12); color: var(--text-primary); }
+.dock-grip svg { width: 18px; height: 18px; fill: currentColor; }
+.dock-name { display: grid; line-height: 1.25; font: 700 var(--fs-small) var(--font-ui); }
+.dock-name small { font-weight: 500; color: var(--text-secondary); }
+.dock-btn { min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-control, #6f849a); border-radius: 8px; background: #101a26; color: var(--text-primary); font: 600 var(--fs-small) var(--font-ui); cursor: pointer; }
+.dock-btn:hover:not(:disabled) { background: #172536; }
+.dock-btn:disabled { opacity: 0.6; cursor: default; }
+.dock-btn:focus-visible { outline: 2px solid var(--c-cyan, #60c7f2); outline-offset: 2px; }
+.dock-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.dock-danger { border-color: #ff6b76; color: var(--c-red); }
+.dock-count { min-width: 20px; padding: 0 6px; border-radius: 10px; background: #26384c; text-align: center; font-variant-numeric: tabular-nums; }
+.dock-bin.has-items .dock-count { background: var(--c-amber, #ffc36b); color: var(--c-midnight); }
+.dock-bin.is-armed { border-color: var(--c-amber, #ffc36b); }
+.dock-bin.is-over { background: rgba(255, 107, 118, 0.18); border-color: #ff6b76; }
+.dock-bin-wrap { position: relative; }
+.bin-panel { position: absolute; bottom: calc(100% + 8px); right: 0; width: 280px; max-width: calc(100vw - 32px); padding: 12px; display: grid; gap: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: #0f1722; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5); }
+.bin-panel[hidden] { display: none; }
+.bin-empty { margin: 0; color: var(--text-secondary); font-size: var(--fs-small); }
+.bin-item { display: grid; gap: 8px; }
+.bin-name { font: 700 var(--fs-small) var(--font-ui); }
+.dock-msg { flex: 1 0 100%; margin: 0; min-height: 1.2em; text-align: center; font-size: var(--fs-small); color: var(--green-soft, #9be8cf); }
+.scene-wrap.is-armed { box-shadow: inset 0 0 0 3px rgba(96, 199, 242, 0.5); }
+.scene-wrap.is-over { box-shadow: inset 0 0 0 4px var(--success, #4be1ac); }
+@media (max-width: 700px) { .lab-dock { left: 8px; right: 8px; transform: none; max-width: none; } .dock-name small { display: none; } }
+.dock-msg:empty { display: none; }
+.empty-hint { display: none; position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); max-width: min(440px, 80vw); margin: 0; padding: 14px 18px; text-align: center; border: 2px dashed rgba(96, 199, 242, 0.7); border-radius: var(--radius); background: rgba(10, 16, 24, 0.82); color: var(--text-primary); font: 600 var(--fs-body) var(--font-ui); pointer-events: none; }
+body:has(#sceneCanvas[data-lab-placed="false"]) .empty-hint { display: block; }
+.about-links { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: var(--fs-small); }

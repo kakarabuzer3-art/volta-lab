@@ -28,7 +28,7 @@
     <!-- Fonts load without blocking first paint (font-display: swap; system fonts are the fallback). -->
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'" />
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" /></noscript>
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Volta Lab","url":"https://volta-lab-sable.vercel.app/","description":"Explore an educational 3D battery, DC-DC converter and single-phase inverter simulator. Adjust virtual AC/DC output, observe cable-contact states and inspect live electrical telemetry. Simulation only.","applicationCategory":"EducationalApplication","operatingSystem":"Any operating system with a WebGL-capable web browser","inLanguage":"en","isAccessibleForFree":true,"image":"https://volta-lab-sable.vercel.app/og-image.png"}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Volta Lab","url":"https://volta-lab-sable.vercel.app/","description":"Explore an educational 3D battery, DC-DC converter and single-phase inverter simulator. Adjust virtual AC/DC output, observe cable-contact states and inspect live electrical telemetry. Simulation only.","applicationCategory":"EducationalApplication","operatingSystem":"Any operating system with a WebGL-capable web browser","inLanguage":"en","isAccessibleForFree":true,"author":{"@type":"Person","name":"Abuzer KAkar","email":"kakarabuzer3@gmail.com","telephone":"+92 323 3615296"},"image":"https://volta-lab-sable.vercel.app/og-image.png"}</script>
   </head>
   <body>
     <div id="app">
@@ -40,6 +40,7 @@
             <div class="scene-vignette"></div>
             <p id="sceneLoading" class="scene-loading" role="status">Loading the 3D simulator…</p>
             <div id="wireHint" class="wire-hint" role="status" aria-live="polite"></div>
+            <p id="emptyHint" class="empty-hint" aria-hidden="true">The bench is empty. Drag the Volta V-415 from the tray below onto the lab, or press Place in lab.</p>
           </div>
         </section>
 
@@ -49,6 +50,34 @@
             <span class="tool-text">Workbench</span>
           </button>
         </div>
+
+        <section id="labDock" class="lab-dock" aria-label="Lab equipment tray">
+          <div id="dockLibrary" class="dock-item">
+            <span class="dock-grip dock-grip-in" data-item="volta" title="Drag into the lab" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg></span>
+            <span class="dock-name"><b>Volta V-415</b><small>Power unit. Drag into the lab</small></span>
+            <button id="dockPlaceBtn" class="dock-btn" type="button">In the lab</button>
+          </div>
+          <div id="dockInLab" class="dock-item dock-inlab">
+            <span class="dock-grip dock-grip-out" data-item="volta" title="Drag onto the Recycle Bin" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg></span>
+            <span class="dock-name"><b>On the bench</b><small>Drag to the bin to remove</small></span>
+            <button id="dockRemoveBtn" class="dock-btn" type="button">Remove</button>
+          </div>
+          <div class="dock-bin-wrap">
+            <button id="binBtn" class="dock-btn dock-bin" type="button" aria-expanded="false" aria-controls="binPanel" aria-label="Recycle Bin, empty">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>
+              <span>Recycle Bin</span><span id="binCount" class="dock-count">0</span>
+            </button>
+            <div id="binPanel" class="bin-panel" hidden>
+              <p id="binEmpty" class="bin-empty">The bin is empty.</p>
+              <div id="binItem" class="bin-item" hidden>
+                <span class="bin-name">Volta V-415 Power Unit</span>
+                <button id="binRestoreBtn" class="dock-btn" type="button">Restore to lab</button>
+                <button id="binDeleteBtn" class="dock-btn dock-danger" type="button">Delete forever</button>
+              </div>
+            </div>
+          </div>
+          <p id="dockMsg" class="dock-msg" role="status" aria-live="polite"></p>
+        </section>
 
         <header class="topbar">
           <div class="topbar-actions" role="group" aria-label="Simulator toolbar">
@@ -176,6 +205,15 @@
                   <tr><td><kbd>Esc</kbd></td><td>Close this panel</td></tr>
                 </tbody></table>
               </section>
+              <section class="control-card help-card about-card" aria-labelledby="aboutTitle">
+                <div class="card-heading"><div><h2 id="aboutTitle">About and contact</h2></div></div>
+                <p>Volta Lab is built and maintained by <strong>Abuzer KAkar</strong>. Questions, corrections and ideas are welcome.</p>
+                <ul class="about-links">
+                  <li><a href="tel:+923233615296">Phone: +92 323 3615296</a></li>
+                  <li><a href="mailto:kakarabuzer3@gmail.com">Email: kakarabuzer3@gmail.com</a></li>
+                  <li><a href="https://wa.me/923233615296" rel="noopener" target="_blank">WhatsApp: +92 323 3615296</a></li>
+                </ul>
+              </section>
             </section>
 
             <section id="pane-learn" class="pane" role="tabpanel" aria-labelledby="tab-learn" tabindex="-1" hidden>
@@ -228,7 +266,7 @@
         <div class="tabs" role="tablist" aria-label="Workbench sections">
           <button id="wbtab-components" class="tab" type="button" role="tab" aria-selected="true" aria-controls="wbpane-components" data-wb-section="components">Components</button>
           <button id="wbtab-transformers" class="tab" type="button" role="tab" aria-selected="false" aria-controls="wbpane-transformers" data-wb-section="transformers" tabindex="-1">Transformers</button>
-          <button id="wbtab-third" class="tab" type="button" role="tab" aria-selected="false" aria-controls="wbpane-third" data-wb-section="third" tabindex="-1">Section 3</button>
+          <button id="wbtab-third" class="tab" type="button" role="tab" aria-selected="false" aria-controls="wbpane-third" data-wb-section="third" tabindex="-1">Parts</button>
         </div>
       </div>
       <section id="wbpane-components" class="wb-pane" role="tabpanel" aria-labelledby="wbtab-components">

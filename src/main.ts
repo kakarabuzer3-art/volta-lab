@@ -7,6 +7,8 @@ import {
 } from './sim/index.ts';
 import type { Load, Snapshot } from './sim/index.ts';
 import { initLoadLab } from './loadlab-ui.ts';
+import { buildLabRoom } from './lab-room.ts';
+import { initLabDock } from './lab-dock.ts';
 
 // All electrical behaviour (battery, DC-DC / inverter conversion, loads, protection, energy ledger)
 // is computed by ONE deterministic engine in ./sim/. This file only draws its Snapshot and routes input.
@@ -28,27 +30,9 @@ const sceneWrap = $('sceneWrap');
 // style power unit. Telemetry and sparks are intentionally labelled simulation.
 // This is not a validated electrical, arc, or human-shock model; the spark is purely visual.
 // -----------------------------------------------------------------------------
-// Studio backdrop painted as a dithered radial gradient (a flat colour or a CSS
-// overlay would either look dead or put a haze layer on top of the machine).
-function makeBackdropTexture() {
-  const size = 1024;
-  const c = document.createElement('canvas'); c.width = size; c.height = size;
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient(size * 0.52, size * 0.46, 30, size * 0.5, size * 0.56, size * 0.74);
-  g.addColorStop(0, '#242b31'); g.addColorStop(0.45, '#12171c'); g.addColorStop(1, '#07090b');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, size, size);
-  const img = ctx.getImageData(0, 0, size, size);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const n = (Math.random() - 0.5) * 3; // tiny dither removes colour banding in dark gradients
-    img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
-  }
-  ctx.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
 const scene = new THREE.Scene();
-scene.background = makeBackdropTexture();
-scene.fog = new THREE.FogExp2('#080a0d', 0.012);
+scene.background = new THREE.Color('#1c2b35'); // the lab room (buildLabRoom) fills the view; this only shows past its edges
+scene.fog = new THREE.FogExp2('#1c2b35', 0.006);
 
 const BASE_FOV = 34;
 const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 100);
@@ -180,7 +164,7 @@ function roundedRectShape(w: number, d: number, r: number, inset = 0): THREE.Sha
   return sh;
 }
 const groundGeometry = new THREE.ExtrudeGeometry(roundedRectShape(GROUND_W, GROUND_D, GROUND_R), { depth: GROUND_T, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2, curveSegments: 20 });
-const ground = new THREE.Mesh(groundGeometry, mat('#232a32', 0.12, 0.84));
+const ground = new THREE.Mesh(groundGeometry, mat('#46535e', 0.12, 0.7));
 // Extrusion runs along +z of the shape plane; rotate so the shape lies flat (x/z) and the extrusion points up.
 ground.rotation.x = -Math.PI / 2;
 ground.position.set(0, GROUND_TOP_Y - GROUND_T - 0.012, GROUND_CZ);
@@ -192,12 +176,8 @@ function groundOutline(inset: number, color: string, opacity: number): THREE.Lin
   return new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
 }
 scene.add(groundOutline(0.02, '#566677', 0.7), groundOutline(0.3, '#6b5a2c', 0.4));
-// Far surround: very dark and unlit-looking so it reads as the room floor, not as another platform.
-const surround = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), mat('#07090c', 0.1, 0.95));
-surround.rotation.x = -Math.PI / 2;
-surround.position.y = GROUND_TOP_Y - GROUND_T - 0.03;
-surround.receiveShadow = true;
-scene.add(surround);
+// The laboratory room: floor, walls, window, shelves, safety board, lamps and the bench cabinet under the slab (the slab is the bench top).
+scene.add(buildLabRoom({ benchTopY: GROUND_TOP_Y, benchWidth: GROUND_W, benchDepth: GROUND_D, benchCenterZ: GROUND_CZ, maxAnisotropy }));
 
 const machine = new THREE.Group();
 scene.add(machine);
@@ -732,6 +712,16 @@ function triggerSpark(center: THREE.Vector3) {
 // UI and interaction state
 // -----------------------------------------------------------------------------
 let isOn = false;
+// Lab placement: the whole rig (case, both cables, both tips, sparks) is shown or hidden together. Hidden = in the Recycle Bin.
+let labPlaced = true;
+function setLabPlaced(value: boolean) {
+  if (value === labPlaced) return;
+  if (!value) { coordinator.disconnectLoad(); lastSyncKey = ''; setPower(false); separateWires(); clearWireSelection(); hoverTip = -1; activeTip = -1; activeDial = false; }
+  labPlaced = value;
+  for (const o of [machine, sparkPoints, boltGroup, ...cableMeshes, ...tipGroups]) o.visible = value;
+  canvas.dataset.labPlaced = String(value);
+  if (value) { tipsAtRest = true; separateWires(); }
+}
 let sourceMode: SourceMode = 'AC';
 let snap: Snapshot = engine.snapshot(); // single authoritative electrical state (see ./sim/engine.ts)
 // ONE owner of the output connection (open | short | load). Physical wire contact is only an input to it: a connected
@@ -826,6 +816,7 @@ function setMode(mode: SourceMode) {
   announce(mode === 'AC' ? 'Source mode AC, single-phase two-wire, 50 hertz, voltage shown as RMS between the two leads.' : 'Source mode DC, steady voltage, frequency 0 hertz.');
 }
 function setPower(value: boolean) {
+  if (value && !labPlaced) { announce('Place the unit in the lab first.'); return; } // nothing to switch on while the unit is in the Recycle Bin
   isOn = value;
   powerBtn.setAttribute('aria-checked', String(isOn));
   powerBtn.classList.toggle('is-on', isOn);
@@ -953,6 +944,7 @@ function lockPointer(event: PointerEvent) {
   event.stopImmediatePropagation(); // OrbitControls never sees a press that belongs to a machine control
 }
 canvas.addEventListener('pointerdown', (event) => {
+  if (!labPlaced) return; // nothing to grab while the unit is removed
   setMouse(event);
   const tip = pickTip();
   if (tip >= 0) {
@@ -989,6 +981,7 @@ canvas.addEventListener('pointerdown', (event) => {
   }
 }, { capture: true });
 canvas.addEventListener('pointermove', (event) => {
+  if (!labPlaced) { canvas.style.cursor = 'grab'; return; }
   if (activeTip >= 0) {
     if (!tipDragging && Math.hypot(event.clientX - downX, event.clientY - downY) > dragThreshold) { tipDragging = true; tipsAtRest = false; }
     if (tipDragging) {
@@ -1124,6 +1117,7 @@ function openHelp() { setPanel(true, 'help'); }
 // Load Lab (now inside the Component Workbench, see index.html #workbench): collects parameters, builds a typed Load through the existing factories and asks the coordinator to
 // connect it. Results are read from the engine snapshot only.
 const loadLab = initLoadLab({ coordinator, leadsTouching: hasContact, announce, forceSync: () => { lastSyncKey = ''; } });
+initLabDock({ place: () => setLabPlaced(true), remove: () => setLabPlaced(false), announce });
 $('resetCameraBtn').addEventListener('click', () => { resetCamera(); announce('Camera view reset.'); });
 // Settings: camera behaviour radio group, the same setting as the header View button.
 const cameraRadios = Array.from(document.querySelectorAll<HTMLButtonElement>('#cameraModeRadios [role="radio"]'));
@@ -1144,8 +1138,11 @@ $('motionSetting').textContent = `Follows your system “reduce motion” settin
 // X emergency power-off, M switch AC/DC, R reset camera, P panel, ? help.
 window.addEventListener('keydown', (event) => {
   if ((event.target as HTMLElement | null)?.closest?.('#workbench')) return; // keys typed inside the Workbench panel never act on the machine (see workbench-ui.ts)
+  // Browser / OS shortcuts (Ctrl+P print, Ctrl+X cut, Ctrl+R reload, Cmd+...) must never drive the machine.
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
   const target = event.target as HTMLElement;
-  if (target.matches('input,textarea,button,select') && (event.key === ' ' || event.key.startsWith('Arrow'))) return;
+  // Space and the arrow keys belong to the focused control (button, link, summary, tab, slider) or to a scrolling panel, not to the machine.
+  if ((event.key === ' ' || event.key.startsWith('Arrow')) && target.closest?.('input,textarea,button,select,a[href],summary,[role="tab"],[role="radio"],[role="slider"],#controlPanel,#labDock')) return;
   if (event.code === 'Space') { event.preventDefault(); setPower(!isOn); }
   else if (event.key === 'ArrowUp') { event.preventDefault(); setVoltage(targetVoltage + 5); }
   else if (event.key === 'ArrowDown') { event.preventDefault(); setVoltage(targetVoltage - 5); }

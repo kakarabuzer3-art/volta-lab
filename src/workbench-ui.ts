@@ -36,7 +36,7 @@ function init(): void {
   opener.addEventListener('click', () => (isOpen() ? close() : open()));
   closer.addEventListener('click', close);
 
-  // ---- three sections (tabs): Components, Transformers, Section 3
+  // ---- three sections (tabs): Components, Transformers, Parts
   function showSection(name: string, moveFocus = false): void {
     for (const t of tabs) {
       const on = t.dataset.wbSection === name;

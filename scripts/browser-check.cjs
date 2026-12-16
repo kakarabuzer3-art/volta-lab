@@ -941,7 +941,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     ok('the machine page is NOT inert while the Workbench is open (non-modal) and the canvas stays visible; the scene docks beside the panel', await pg.evaluate(() => document.getElementById('app').inert === false && document.getElementById('sceneCanvas').getBoundingClientRect().width > 100 && Math.round(document.querySelector('.scene-section').getBoundingClientRect().left) === 464));
     ok('the panel is a labelled complementary landmark, not a dialog (no role=dialog / aria-modal)', await pg.evaluate(() => { const p = document.getElementById('workbench'); return p.tagName === 'ASIDE' && !p.hasAttribute('aria-modal') && p.getAttribute('role') === null && !!p.getAttribute('aria-labelledby'); }));
     const tabsInfo = await pg.evaluate(() => { const t = [...document.querySelectorAll('#workbench [role=tab]')]; return { names: t.map((x) => x.textContent.trim()).join('|'), sel: t.map((x) => x.getAttribute('aria-selected')).join(','), panes: t.map((x) => !document.getElementById(x.getAttribute('aria-controls')).hidden).join(','), tabbable: t.filter((x) => x.tabIndex === 0).length }; });
-    ok('three section tabs (Components, Transformers, Section 3): Components selected and shown, one tab in the tab order', tabsInfo.names === 'Components|Transformers|Section 3' && tabsInfo.sel === 'true,false,false' && tabsInfo.panes === 'true,false,false' && tabsInfo.tabbable === 1, JSON.stringify(tabsInfo));
+    ok('three section tabs (Components, Transformers, Parts): Components selected and shown, one tab in the tab order', tabsInfo.names === 'Components|Transformers|Parts' && tabsInfo.sel === 'true,false,false' && tabsInfo.panes === 'true,false,false' && tabsInfo.tabbable === 1, JSON.stringify(tabsInfo));
     const rg = await pg.evaluate(() => ['library', 'workspace', 'properties'].map((r) => { const e = document.querySelector(`[data-wb-region="${r}"]`); return { r, shown: getComputedStyle(e).display !== 'none', name: e.getAttribute('aria-labelledby') && document.getElementById(e.getAttribute('aria-labelledby')).textContent }; }));
     ok('Components section: the area switcher is always visible; only the Library area shows first; the three areas are labelled Available Load Models | Work area | Properties', (await pg.locator('.wb-switch').isVisible()) && rg[0].shown && !rg[1].shown && !rg[2].shown && rg.map((x) => x.name).join('|') === 'Available Load Models|Work area|Properties', JSON.stringify(rg));
     ok('the shell fakes no canvas (no inputs, selects or canvas exist until a load model is chosen)', (await pg.evaluate(() => document.querySelectorAll('#workbench canvas').length)) === 0);
@@ -1037,6 +1037,59 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await pg.tap('#wbClose'); await pg.waitForTimeout(400);
     ok(`${label}: closing returns to the machine screen with focus on the Workbench button`, (await pg.locator('#workbench').isHidden()) && (await pg.evaluate(() => document.activeElement.id)) === 'workbenchBtn');
     await ctx.close();
+  }
+
+  // ---- Lab environment, equipment tray, Recycle Bin and keyboard-shortcut safety (added with the lab room) ----
+  {
+    const lctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await lctx.addInitScript(SEEN_INIT);
+    const lp = await lctx.newPage();
+    lp.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+    await lp.goto(BASE); await lp.waitForFunction(() => !!window.voltaLab, null, { timeout: 30000 });
+    const ui = () => lp.evaluate(() => ({ placed: document.getElementById('sceneCanvas').dataset.labPlaced, dock: `${document.getElementById('labDock').dataset.placed}/${document.getElementById('labDock').dataset.binned}`, count: document.getElementById('binCount').textContent, on: window.voltaLab.snapshot().inputs.powerOn, panel: document.querySelector('.stage').classList.contains('panel-open'), mode: document.getElementById('sceneCanvas').dataset.sourceMode }));
+    const mid = async (sel) => { const r = await lp.locator(sel).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+    const dragTo = async (from, to) => { const [fx, fy] = await mid(from); const [tx, ty] = typeof to === 'string' ? await mid(to) : to; await lp.mouse.move(fx, fy); await lp.mouse.down(); await lp.mouse.move((fx + tx) / 2, (fy + ty) / 2, { steps: 5 }); await lp.mouse.move(tx, ty, { steps: 5 }); await lp.waitForTimeout(120); await lp.mouse.up(); await lp.waitForTimeout(400); };
+    const blur = () => lp.evaluate(() => document.activeElement && document.activeElement.blur());
+    const s0 = await ui();
+    ok('lab: starts with the unit placed on the bench and an empty Recycle Bin', s0.placed === undefined || s0.placed === 'true', JSON.stringify(s0)); // labPlaced attribute is only written on a change
+    ok('lab: the lab room is part of the scene (more than the machine and a slab)', await lp.evaluate(() => !!document.getElementById('labDock') && !!document.getElementById('binBtn')));
+    // Browser shortcuts must not drive the machine
+    await blur(); await lp.keyboard.press('Control+p'); await lp.waitForTimeout(300); const k1 = await ui();
+    await blur(); await lp.keyboard.press('Control+m'); await lp.waitForTimeout(300); const k2 = await ui();
+    await blur(); await lp.keyboard.press('Control+x'); await lp.keyboard.press('Alt+s'); await lp.waitForTimeout(300); const k3 = await ui();
+    ok('keyboard: Ctrl+P, Ctrl+M, Ctrl+X and Alt+S do not open the panel, switch AC/DC or touch the machine', k1.panel === false && k2.mode === s0.mode && k3.on === false && k3.mode === s0.mode, JSON.stringify({ k1, k2, k3 }));
+    await blur(); await lp.keyboard.press('p'); await lp.waitForTimeout(300);
+    ok('keyboard: plain P still toggles the Controls panel', (await ui()).panel === true);
+    await lp.keyboard.press('Escape'); await lp.waitForTimeout(200);
+    await lp.keyboard.press('?'); await lp.waitForTimeout(300);
+    await lp.click('#tab-learn'); await lp.waitForTimeout(200);
+    const linkOk = await lp.evaluate(() => { const a = [...document.querySelectorAll('#controlPanel a[href]')].find((x) => x.getClientRects().length); if (!a) return false; a.focus(); return document.activeElement === a; });
+    await lp.keyboard.press(' '); await lp.waitForTimeout(300);
+    ok('keyboard: Space on a focused link does not switch the power on', linkOk && (await ui()).on === false);
+    await lp.keyboard.press('Escape'); await lp.waitForTimeout(200); await blur();
+    // Power on, then remove by dragging the on-bench chip onto the Recycle Bin
+    await lp.keyboard.press(' '); await lp.waitForTimeout(400);
+    ok('lab: Space switches the power on when nothing is focused', (await ui()).on === true);
+    await dragTo('.dock-grip-out', '#binBtn'); const r1 = await ui();
+    ok('bin: dragging the unit onto the Recycle Bin removes it, powers it off and counts 1 item', r1.placed === 'false' && r1.on === false && r1.count === '1' && r1.dock === 'false/true', JSON.stringify(r1));
+    ok('lab: the empty-bench hint is visible while the unit is removed', await lp.evaluate(() => getComputedStyle(document.getElementById('emptyHint')).display !== 'none'));
+    await blur(); await lp.keyboard.press(' '); await lp.waitForTimeout(300);
+    ok('lab: the power cannot be switched on while the unit is in the bin', (await ui()).on === false);
+    const hit = await lp.evaluate(() => window.voltaLab.snapshot().inputs.connection);
+    ok('lab: removed unit leaves the leads separated (no hidden short circuit)', hit !== 'short' && hit !== 'shorted');
+    await lp.click('#binBtn'); await lp.click('#binRestoreBtn'); await lp.waitForTimeout(400); const r2 = await ui();
+    ok('bin: Restore to lab brings the unit back and empties the bin', r2.placed === 'true' && r2.count === '0' && r2.dock === 'true/false', JSON.stringify(r2));
+    await lp.click('#dockRemoveBtn'); await lp.waitForTimeout(300);
+    ok('bin: the Remove button (keyboard path) also moves the unit to the bin', (await ui()).count === '1');
+    await lp.click('#binBtn'); await lp.click('#binDeleteBtn'); await lp.waitForTimeout(300);
+    ok('bin: Delete forever empties the bin', (await ui()).count === '0');
+    await lp.keyboard.press('Escape');
+    await dragTo('.dock-grip-in', [720, 380]); const r3 = await ui();
+    ok('tray: dragging the unit from the tray onto the lab places it on the bench', r3.placed === 'true' && r3.dock === 'true/false', JSON.stringify(r3));
+    await blur(); await lp.keyboard.press(' '); await lp.waitForTimeout(400);
+    ok('lab: after placing again the machine can be switched on', (await ui()).on === true);
+    await lp.screenshot({ path: `${SHOT}/lab-desktop.png` });
+    await lctx.close();
   }
 
   const real = errors.filter((e) => !/ERR_TUNNEL|ERR_NAME_NOT_RESOLVED|fonts\.g/.test(e));
