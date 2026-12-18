@@ -1047,7 +1047,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     lp.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
     await lp.goto(BASE); await lp.waitForFunction(() => !!window.voltaLab, null, { timeout: 30000 });
     const ui = () => lp.evaluate(() => ({ placed: document.getElementById('sceneCanvas').dataset.labPlaced, dock: `${document.getElementById('labDock').dataset.placed}/${document.getElementById('labDock').dataset.binned}`, count: document.getElementById('binCount').textContent, on: window.voltaLab.snapshot().inputs.powerOn, panel: document.querySelector('.stage').classList.contains('panel-open'), mode: document.getElementById('sceneCanvas').dataset.sourceMode }));
-    const mid = async (sel) => { const r = await lp.locator(sel).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+    const mid = async (sel) => { const r = await lp.locator(sel).first().boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
     const dragTo = async (from, to) => { const [fx, fy] = await mid(from); const [tx, ty] = typeof to === 'string' ? await mid(to) : to; await lp.mouse.move(fx, fy); await lp.mouse.down(); await lp.mouse.move((fx + tx) / 2, (fy + ty) / 2, { steps: 5 }); await lp.mouse.move(tx, ty, { steps: 5 }); await lp.waitForTimeout(120); await lp.mouse.up(); await lp.waitForTimeout(400); };
     const blur = () => lp.evaluate(() => document.activeElement && document.activeElement.blur());
     const s0 = await ui();
@@ -1088,6 +1088,26 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     ok('tray: dragging the unit from the tray onto the lab places it on the bench', r3.placed === 'true' && r3.dock === 'true/false', JSON.stringify(r3));
     await blur(); await lp.keyboard.press(' '); await lp.waitForTimeout(400);
     ok('lab: after placing again the machine can be switched on', (await ui()).on === true);
+    // Extra equipment: multimeter and 100 ohm load box start in the tray, drag onto the bench, and use the real engine numbers
+    const ex = () => lp.evaluate(() => ({ meter: document.getElementById('dockRemove-meter').closest('.dock-inlab').hidden === false, box: document.getElementById('dockRemove-loadbox').closest('.dock-inlab').hidden === false, count: document.getElementById('binCount').textContent, conn: window.voltaLab.snapshot().inputs.connection, on: window.voltaLab.snapshot().inputs.powerOn }));
+    const e0 = await ex();
+    ok('extras: multimeter and load box start in the tray, not on the bench, and do not load the unit', !e0.meter && !e0.box && e0.conn !== 'load', JSON.stringify(e0));
+    await dragTo('[data-extra="meter"] .dock-grip-in', [720, 380]);
+    ok('extras: dragging the multimeter from the tray places it on the bench', (await ex()).meter === true);
+    await dragTo('[data-extra="loadbox"] .dock-grip-in', [720, 380]);
+    const e1 = await ex();
+    ok('extras: placing the load box connects a real load to the unit', e1.box === true && e1.conn === 'load', JSON.stringify(e1));
+    await dragTo('[data-extra="loadbox"] .dock-grip-out', '#binBtn');
+    const e2 = await ex();
+    ok('extras: dragging the load box to the bin disconnects the load and counts 1 item', e2.box === false && e2.conn !== 'load' && e2.count === '1', JSON.stringify(e2));
+    await lp.click('#binBtn'); await lp.click('#binRestore-loadbox'); await lp.waitForTimeout(300);
+    ok('extras: restoring the load box from the bin reconnects the load', (await ex()).conn === 'load');
+    await lp.click('#dockRemove-meter'); await lp.click('#dockRemove-loadbox'); await lp.waitForTimeout(300);
+    const e3 = await ex();
+    ok('extras: Remove buttons (keyboard path) bin both, count is 2', e3.count === '2' && !e3.meter && !e3.box, JSON.stringify(e3));
+    await lp.click('#binBtn'); await lp.click('#binDelete-meter'); await lp.click('#binDelete-loadbox'); await lp.waitForTimeout(300);
+    ok('extras: Delete forever empties the bin', (await ex()).count === '0');
+    await lp.keyboard.press('Escape');
     await lp.screenshot({ path: `${SHOT}/lab-desktop.png` });
     await lctx.close();
   }

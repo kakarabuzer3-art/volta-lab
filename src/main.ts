@@ -9,6 +9,7 @@ import type { Load, Snapshot } from './sim/index.ts';
 import { initLoadLab } from './loadlab-ui.ts';
 import { buildLabRoom } from './lab-room.ts';
 import { initLabDock } from './lab-dock.ts';
+import { buildLabProps } from './lab-props.ts';
 
 // All electrical behaviour (battery, DC-DC / inverter conversion, loads, protection, energy ledger)
 // is computed by ONE deterministic engine in ./sim/. This file only draws its Snapshot and routes input.
@@ -1117,7 +1118,32 @@ function openHelp() { setPanel(true, 'help'); }
 // Load Lab (now inside the Component Workbench, see index.html #workbench): collects parameters, builds a typed Load through the existing factories and asks the coordinator to
 // connect it. Results are read from the engine snapshot only.
 const loadLab = initLoadLab({ coordinator, leadsTouching: hasContact, announce, forceSync: () => { lastSyncKey = ''; } });
-initLabDock({ place: () => setLabPlaced(true), remove: () => setLabPlaced(false), announce });
+// Optional bench items from the tray: a multimeter (shows the real Snapshot values) and a 100 Ω load box (connects through the same coordinator as Load Lab).
+const labProps = buildLabProps(GROUND_TOP_Y);
+scene.add(labProps.meter, labProps.loadBox);
+let meterPlaced = false, loadBoxPlaced = false, lastMeterAt = 0;
+function syncLoadBox() {
+  const want = labPlaced && loadBoxPlaced;
+  if (want && !coordinator.loadConnected) { const r = coordinator.connectLoad(resistiveLoad(100), hasContact()); if (!r.ok) announce('The load box could not connect: remove the touching leads first.'); lastSyncKey = ''; }
+  else if (!want && boxConnected) { coordinator.disconnectLoad(); lastSyncKey = ''; }
+  boxConnected = want && coordinator.loadConnected;
+}
+let boxConnected = false;
+function paintMeter(force = false) {
+  const now = performance.now();
+  if (!force && now - lastMeterAt < 200) return;
+  lastMeterAt = now;
+  labProps.setReading(meterPlaced && labPlaced ? { volts: snap.output.voltage, amps: snap.output.currentA, watts: snap.output.pRealW } : null);
+}
+initLabDock({
+  place: () => { setLabPlaced(true); syncLoadBox(); paintMeter(true); },
+  remove: () => { setLabPlaced(false); boxConnected = false; paintMeter(true); },
+  announce,
+  extras: [
+    { id: 'meter', name: 'Digital Multimeter', hint: 'Reads the unit output: V, A, W', place: () => { meterPlaced = true; labProps.meter.visible = true; paintMeter(true); }, remove: () => { meterPlaced = false; labProps.meter.visible = false; } },
+    { id: 'loadbox', name: 'Load box 100 Ω', hint: 'Resistive load, illustrative', place: () => { loadBoxPlaced = true; labProps.loadBox.visible = true; syncLoadBox(); }, remove: () => { loadBoxPlaced = false; labProps.loadBox.visible = false; syncLoadBox(); } },
+  ],
+});
 $('resetCameraBtn').addEventListener('click', () => { resetCamera(); announce('Camera view reset.'); });
 // Settings: camera behaviour radio group, the same setting as the header View button.
 const cameraRadios = Array.from(document.querySelectorAll<HTMLButtonElement>('#cameraModeRadios [role="radio"]'));
@@ -1226,6 +1252,7 @@ function animate() {
   }
   const dState = displayState(snap);
   loadLab.refresh(snap, elapsed);
+  if (meterPlaced) paintMeter();
   const poweredContact = dState === 'short' && snap.output.currentA > 0;
   if (poweredContact && (!previousContact || performance.now() - lastSparkAt > 125)) {
     const mid = exposedTipPosition(0).lerp(exposedTipPosition(1), 0.5).add(new THREE.Vector3(0, 0, 0.08));

@@ -595,3 +595,6 @@ body:has(#workbench:not([hidden])) .lab-dock { display: none; }
 .empty-hint { display: none; position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); max-width: min(440px, 80vw); margin: 0; padding: 14px 18px; text-align: center; border: 2px dashed rgba(96, 199, 242, 0.7); border-radius: var(--radius); background: rgba(10, 16, 24, 0.82); color: var(--text-primary); font: 600 var(--fs-body) var(--font-ui); pointer-events: none; }
 body:has(#sceneCanvas[data-lab-placed="false"]) .empty-hint { display: block; }
 .about-links { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: var(--fs-small); }
+.dock-extras { display: contents; }
+.bin-extras { display: grid; gap: 10px; }
+.bin-item[hidden], .dock-item[hidden] { display: none; }

@@ -62,6 +62,7 @@
             <span class="dock-name"><b>On the bench</b><small>Drag to the bin to remove</small></span>
             <button id="dockRemoveBtn" class="dock-btn" type="button">Remove</button>
           </div>
+          <div id="dockExtras" class="dock-extras"></div>
           <div class="dock-bin-wrap">
             <button id="binBtn" class="dock-btn dock-bin" type="button" aria-expanded="false" aria-controls="binPanel" aria-label="Recycle Bin, empty">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>
@@ -74,6 +75,7 @@
                 <button id="binRestoreBtn" class="dock-btn" type="button">Restore to lab</button>
                 <button id="binDeleteBtn" class="dock-btn dock-danger" type="button">Delete forever</button>
               </div>
+              <div id="binExtras" class="bin-extras"></div>
             </div>
           </div>
           <p id="dockMsg" class="dock-msg" role="status" aria-live="polite"></p>
