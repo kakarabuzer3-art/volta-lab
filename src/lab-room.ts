@@ -16,6 +16,8 @@ export interface LabRoomOptions {
   readonly benchDepth: number;
   readonly benchCenterZ: number;
   readonly maxAnisotropy: number;
+  /** Clean view: keep only the floor (level with the bench) and the lights; no walls, window, shelves, board, cabinet or ceiling. */
+  readonly clear?: boolean;
 }
 
 function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void, anisotropy: number): THREE.CanvasTexture {
@@ -160,5 +162,9 @@ export function buildLabRoom(o: LabRoomOptions): THREE.Group {
   for (const lx of [-7, -2.4, 2.4, 7]) { const p = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.05, 0.7), panelMat); p.position.set(lx, CEIL_Y - 0.03, -1.5); room.add(p); }
   const lampWarm = new THREE.PointLight('#ffd9a8', 14, 14, 2); lampWarm.position.set(0, CEIL_Y - 1.2, 1.2); room.add(lampWarm);
   const lampCool = new THREE.PointLight('#cfe6f5', 10, 18, 2); lampCool.position.set(-5.4, 3, -3.2); room.add(lampCool);
+  if (o.clear) {
+    for (const c of [...room.children]) if (c !== floor && c !== lampWarm && c !== lampCool) room.remove(c);
+    floor.position.y = o.benchTopY - 0.09;
+  }
   return room;
 }

@@ -38,8 +38,8 @@ export function initLabDock(hooks: LabDockHooks): LabDock | null {
   const dock = el('labDock'), sceneWrap = el('sceneWrap'), binBtn = el<HTMLButtonElement>('binBtn'), binPanel = el('binPanel');
   const placeBtn = el<HTMLButtonElement>('dockPlaceBtn'), removeBtn = el<HTMLButtonElement>('dockRemoveBtn'), inLabRow = el('dockInLab');
   const binCount = el('binCount'), binEmpty = el('binEmpty'), binItem = el('binItem'), restoreBtn = el<HTMLButtonElement>('binRestoreBtn'), deleteBtn = el<HTMLButtonElement>('binDeleteBtn');
-  const msg = el('dockMsg'), libCard = el('dockLibrary'), extraHost = el('dockExtras'), binExtraHost = el('binExtras');
-  if (!dock || !sceneWrap || !binBtn || !binPanel || !placeBtn || !removeBtn || !inLabRow || !binCount || !binEmpty || !binItem || !restoreBtn || !deleteBtn || !msg || !libCard || !extraHost || !binExtraHost) return null;
+  const msg = el('dockMsg'), libCard = el('dockLibrary'), extraHost = el('dockExtras'), benchHost = el('dockBenchExtras'), binExtraHost = el('binExtras');
+  if (!dock || !sceneWrap || !binBtn || !binPanel || !placeBtn || !removeBtn || !inLabRow || !binCount || !binEmpty || !binItem || !restoreBtn || !deleteBtn || !msg || !libCard || !extraHost || !benchHost || !binExtraHost) return null;
 
   type ItemState = { placed: boolean; binned: boolean };
   const extras = hooks.extras ?? [];
@@ -61,7 +61,7 @@ export function initLabDock(hooks: LabDockHooks): LabDock | null {
     inLab.innerHTML = `<span class="dock-grip dock-grip-out" data-item="${x.id}" title="Drag onto the Recycle Bin" aria-hidden="true">${GRIP_SVG}</span><span class="dock-name"><b></b><small>Drag to the bin to remove</small></span>`;
     (inLab.querySelector('b') as HTMLElement).textContent = `${x.name} on the bench`;
     const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'dock-btn'; rm.id = `dockRemove-${x.id}`; rm.textContent = 'Remove'; inLab.appendChild(rm);
-    extraHost.append(lib, inLab);
+    extraHost.append(lib); benchHost.append(inLab);
     const binRow = document.createElement('div'); binRow.className = 'bin-item'; binRow.dataset.extra = x.id;
     binRow.innerHTML = '<span class="bin-name"></span>';
     (binRow.querySelector('.bin-name') as HTMLElement).textContent = x.name;

@@ -598,3 +598,20 @@ body:has(#sceneCanvas[data-lab-placed="false"]) .empty-hint { display: block; }
 .dock-extras { display: contents; }
 .bin-extras { display: grid; gap: 10px; }
 .bin-item[hidden], .dock-item[hidden] { display: none; }
+
+/* Compact lab chrome: tiny icon-only top buttons, no wide-view button, one small Recycle Bin / equipment button on the left. */
+.topbar-actions .tool-btn, .workbench-entry .tool-btn { min-height: 28px; width: 28px; padding: 0; gap: 0; border-radius: 7px; }
+.topbar-actions .tool-text, .workbench-entry .tool-text { display: none; }
+.topbar-actions .tool-btn svg, .workbench-entry .tool-btn svg { width: 15px; height: 15px; }
+.topbar-actions .camera-mode-btn { min-width: 0; }
+#explodeBtn { display: none; }
+.topbar-actions { gap: 5px; }
+.lab-dock { left: 10px; right: auto; bottom: max(10px, env(safe-area-inset-bottom)); transform: none; display: block; padding: 0; border: 0; background: none; box-shadow: none; max-width: none; }
+.dock-bin { min-height: 32px; width: auto; padding: 0 8px; gap: 5px; }
+.dock-bin svg { width: 15px; height: 15px; }
+.dock-bin .dock-count { min-width: 16px; padding: 0 4px; font-size: 12px; }
+.bin-panel { left: 0; right: auto; bottom: calc(100% + 6px); width: 300px; max-height: min(70vh, 520px); overflow: auto; }
+.dock-h { margin: 4px 0 0; font: 700 12px var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
+.bin-panel .dock-item { width: 100%; box-sizing: border-box; }
+.bin-panel .dock-name { flex: 1; }
+@media (max-width: 700px) { .lab-dock { left: 8px; right: auto; } .bin-panel { width: min(300px, calc(100vw - 16px)); } }

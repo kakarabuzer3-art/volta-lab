@@ -178,7 +178,7 @@ function groundOutline(inset: number, color: string, opacity: number): THREE.Lin
 }
 scene.add(groundOutline(0.02, '#566677', 0.7), groundOutline(0.3, '#6b5a2c', 0.4));
 // The laboratory room: floor, walls, window, shelves, safety board, lamps and the bench cabinet under the slab (the slab is the bench top).
-scene.add(buildLabRoom({ benchTopY: GROUND_TOP_Y, benchWidth: GROUND_W, benchDepth: GROUND_D, benchCenterZ: GROUND_CZ, maxAnisotropy }));
+scene.add(buildLabRoom({ benchTopY: GROUND_TOP_Y, benchWidth: GROUND_W, benchDepth: GROUND_D, benchCenterZ: GROUND_CZ, maxAnisotropy, clear: true }));
 
 const machine = new THREE.Group();
 scene.add(machine);

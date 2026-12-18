@@ -128,7 +128,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   ok('cam 12: the cycle repeats FREE → LOCKED → ZOOM ONLY → ROTATE ONLY → FREE', (await mode()) === 'free');
   // 6. Detail View and R reset keep the selected mode
   await page.click('#cameraModeBtn'); // LOCKED
-  await page.click('#explodeBtn'); await settle(500);
+  await page.evaluate(() => document.getElementById('explodeBtn').click()); await settle(500); // the Wide View button is hidden from the toolbar; its handler is still exercised
   const det = await cam();
   ok('cam 13: Detail View still repositions the camera while LOCKED, mode unchanged', Math.abs(det.z - 5.75) < 0.05 && (await mode()) === 'locked', JSON.stringify(det));
   await dragCanvas(300, 250, 460, 300); await page.mouse.wheel(0, -400); await settle(800);
@@ -556,14 +556,14 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     const pg = await ctx.newPage(); await gotoReady(pg);
     const hd = await pg.evaluate(() => {
       const bar = document.querySelector('.topbar');
-      const btns = [...bar.querySelectorAll('button')].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent.trim().replace(/\s+/g, ' ').toUpperCase(), l: r.left, r: r.right, w: r.width, h: r.height }; });
+      const btns = [...bar.querySelectorAll('button')].filter((b) => b.offsetParent !== null).map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent.trim().replace(/\s+/g, ' ').toUpperCase(), l: r.left, r: r.right, w: r.width, h: r.height }; });
       const extras = [...bar.querySelectorAll('a, h1, h2, h3, img, nav, [class*=badge], [class*=brand]')].map((e) => e.tagName + '.' + e.className);
       const group = { l: Math.min(...btns.map((b) => b.l)), r: Math.max(...btns.map((b) => b.r)) };
       return { btns, extras, group, vw: innerWidth };
     });
-    ok(`header ${name}: exactly three buttons, in order Controls, Wide View, View Free`, hd.btns.length === 3 && hd.btns.map((b) => b.t).join('|') === 'CONTROLS|WIDE VIEW|VIEW FREE', JSON.stringify(hd.btns.map((b) => b.t)));
+    ok(`header ${name}: exactly two small buttons, in order Controls, View Free (Wide View removed)`, hd.btns.length === 2 && hd.btns.map((b) => b.t).join('|') === 'CONTROLS|VIEW FREE', JSON.stringify(hd.btns.map((b) => b.t)));
     ok(`header ${name}: no title, links, badge or other navigation`, hd.extras.length === 0, hd.extras.join(','));
-    ok(`header ${name}: group is right-aligned and compact`, hd.group.r >= hd.vw - 24 && (hd.group.r - hd.group.l) <= hd.vw * (w < 900 ? 0.8 : 0.35) && hd.btns.every((b) => b.h <= 48 && b.h >= (w < 700 ? 44 : 40)), JSON.stringify({ group: hd.group, vw: hd.vw, h: hd.btns.map((b) => b.h) }));
+    ok(`header ${name}: group is right-aligned and compact`, hd.group.r >= hd.vw - 24 && (hd.group.r - hd.group.l) <= hd.vw * (w < 900 ? 0.8 : 0.35) && hd.btns.every((b) => b.h <= 32 && b.h >= 24 && b.w <= 32 && b.w >= 24), JSON.stringify({ group: hd.group, vw: hd.vw, h: hd.btns.map((b) => b.h) }));
     const gone = await pg.evaluate(() => {
       const ids = ['coordX', 'coordY', 'coordZ', 'floatingVoltage', 'sceneStatusText', 'flowText', 'powerFlow', 'helpBtn', 'helpDialog', 'introToast'].filter((i) => document.getElementById(i));
       const txt = document.querySelector('.stage').innerText;
@@ -659,8 +659,8 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     }
     // touch-target sizes of primary controls (WCAG 2.2 AA minimum is 24 CSS px; this project aims for 44)
     const hdrMin = w < 700 ? 44 : 40; // header buttons on a wide mouse-first screen are 40 px tall (WCAG 2.2 AA minimum is 24 px)
-    const small = await pg.evaluate((hdrMin2) => ['#powerBtn', '#modeAcBtn', '#modeDcBtn', '#touchWiresBtn', '#separateWiresBtn', '#panelToggle', '#cameraModeBtn', '#explodeBtn', '[data-voltage]'].flatMap((s) => [...document.querySelectorAll(s)].map((e) => { const r = e.getBoundingClientRect(); return { s, id: e.id, w: Math.round(r.width), h: Math.round(r.height) }; })).filter((r) => r.w < 44 || r.h < (['#panelToggle', '#cameraModeBtn', '#explodeBtn'].includes(r.s) ? hdrMin2 : 44)), hdrMin);
-    ok(`touch targets ${name} ${w}×${h}: primary controls are at least 44 × 44 CSS px (header buttons 40 px tall on wide screens)`, small.length === 0, JSON.stringify(small));
+    const small = await pg.evaluate((hdrMin2) => ['#powerBtn', '#modeAcBtn', '#modeDcBtn', '#touchWiresBtn', '#separateWiresBtn', '#panelToggle', '#cameraModeBtn', '#explodeBtn', '[data-voltage]'].flatMap((s) => [...document.querySelectorAll(s)].map((e) => { const r = e.getBoundingClientRect(); return { s, id: e.id, w: Math.round(r.width), h: Math.round(r.height) }; })).filter((r) => (['#panelToggle', '#cameraModeBtn'].includes(r.s) ? (r.w < 24 || r.h < 24) : (r.w < 44 || r.h < 44))), hdrMin);
+    ok(`touch targets ${name} ${w}×${h}: primary controls are at least 44 × 44 CSS px (the two tiny header buttons at least 24 × 24, WCAG 2.2 AA minimum)`, small.length === 0, JSON.stringify(small));
     await pg.screenshot({ path: `${SHOT}/ux-${name}-${w}.png` });
     await ctx.close();
   }
@@ -1048,8 +1048,9 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await lp.goto(BASE); await lp.waitForFunction(() => !!window.voltaLab, null, { timeout: 30000 });
     const ui = () => lp.evaluate(() => ({ placed: document.getElementById('sceneCanvas').dataset.labPlaced, dock: `${document.getElementById('labDock').dataset.placed}/${document.getElementById('labDock').dataset.binned}`, count: document.getElementById('binCount').textContent, on: window.voltaLab.snapshot().inputs.powerOn, panel: document.querySelector('.stage').classList.contains('panel-open'), mode: document.getElementById('sceneCanvas').dataset.sourceMode }));
     const mid = async (sel) => { const r = await lp.locator(sel).first().boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
-    const dragTo = async (from, to) => { const [fx, fy] = await mid(from); const [tx, ty] = typeof to === 'string' ? await mid(to) : to; await lp.mouse.move(fx, fy); await lp.mouse.down(); await lp.mouse.move((fx + tx) / 2, (fy + ty) / 2, { steps: 5 }); await lp.mouse.move(tx, ty, { steps: 5 }); await lp.waitForTimeout(120); await lp.mouse.up(); await lp.waitForTimeout(400); };
+    const dragTo = async (from, to) => { if (/dock-grip/.test(from)) await openDock(); const [fx, fy] = await mid(from); const [tx, ty] = typeof to === 'string' ? await mid(to) : to; await lp.mouse.move(fx, fy); await lp.mouse.down(); await lp.mouse.move((fx + tx) / 2, (fy + ty) / 2, { steps: 5 }); await lp.mouse.move(tx, ty, { steps: 5 }); await lp.waitForTimeout(120); await lp.mouse.up(); await lp.waitForTimeout(400); };
     const blur = () => lp.evaluate(() => document.activeElement && document.activeElement.blur());
+    const openDock = async () => { if (await lp.locator('#binPanel').isHidden()) { await lp.click('#binBtn'); await lp.waitForTimeout(150); } }; // the tray lives inside the small Recycle Bin panel
     const s0 = await ui();
     ok('lab: starts with the unit placed on the bench and an empty Recycle Bin', s0.placed === undefined || s0.placed === 'true', JSON.stringify(s0)); // labPlaced attribute is only written on a change
     ok('lab: the lab room is part of the scene (more than the machine and a slab)', await lp.evaluate(() => !!document.getElementById('labDock') && !!document.getElementById('binBtn')));
@@ -1070,21 +1071,21 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     // Power on, then remove by dragging the on-bench chip onto the Recycle Bin
     await lp.keyboard.press(' '); await lp.waitForTimeout(400);
     ok('lab: Space switches the power on when nothing is focused', (await ui()).on === true);
-    await dragTo('.dock-grip-out', '#binBtn'); const r1 = await ui();
+    await dragTo('#dockInLab .dock-grip-out', '#binBtn'); const r1 = await ui();
     ok('bin: dragging the unit onto the Recycle Bin removes it, powers it off and counts 1 item', r1.placed === 'false' && r1.on === false && r1.count === '1' && r1.dock === 'false/true', JSON.stringify(r1));
     ok('lab: the empty-bench hint is visible while the unit is removed', await lp.evaluate(() => getComputedStyle(document.getElementById('emptyHint')).display !== 'none'));
     await blur(); await lp.keyboard.press(' '); await lp.waitForTimeout(300);
     ok('lab: the power cannot be switched on while the unit is in the bin', (await ui()).on === false);
     const hit = await lp.evaluate(() => window.voltaLab.snapshot().inputs.connection);
     ok('lab: removed unit leaves the leads separated (no hidden short circuit)', hit !== 'short' && hit !== 'shorted');
-    await lp.click('#binBtn'); await lp.click('#binRestoreBtn'); await lp.waitForTimeout(400); const r2 = await ui();
+    await openDock(); await lp.click('#binRestoreBtn'); await lp.waitForTimeout(400); const r2 = await ui();
     ok('bin: Restore to lab brings the unit back and empties the bin', r2.placed === 'true' && r2.count === '0' && r2.dock === 'true/false', JSON.stringify(r2));
-    await lp.click('#dockRemoveBtn'); await lp.waitForTimeout(300);
+    await openDock(); await lp.click('#dockRemoveBtn'); await lp.waitForTimeout(300);
     ok('bin: the Remove button (keyboard path) also moves the unit to the bin', (await ui()).count === '1');
-    await lp.click('#binBtn'); await lp.click('#binDeleteBtn'); await lp.waitForTimeout(300);
+    await openDock(); await lp.click('#binDeleteBtn'); await lp.waitForTimeout(300);
     ok('bin: Delete forever empties the bin', (await ui()).count === '0');
     await lp.keyboard.press('Escape');
-    await dragTo('.dock-grip-in', [720, 380]); const r3 = await ui();
+    await dragTo('#dockLibrary .dock-grip-in', [720, 380]); const r3 = await ui();
     ok('tray: dragging the unit from the tray onto the lab places it on the bench', r3.placed === 'true' && r3.dock === 'true/false', JSON.stringify(r3));
     await blur(); await lp.keyboard.press(' '); await lp.waitForTimeout(400);
     ok('lab: after placing again the machine can be switched on', (await ui()).on === true);
@@ -1100,12 +1101,12 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await dragTo('[data-extra="loadbox"] .dock-grip-out', '#binBtn');
     const e2 = await ex();
     ok('extras: dragging the load box to the bin disconnects the load and counts 1 item', e2.box === false && e2.conn !== 'load' && e2.count === '1', JSON.stringify(e2));
-    await lp.click('#binBtn'); await lp.click('#binRestore-loadbox'); await lp.waitForTimeout(300);
+    await openDock(); await lp.click('#binRestore-loadbox'); await lp.waitForTimeout(300);
     ok('extras: restoring the load box from the bin reconnects the load', (await ex()).conn === 'load');
-    await lp.click('#dockRemove-meter'); await lp.click('#dockRemove-loadbox'); await lp.waitForTimeout(300);
+    await openDock(); await lp.click('#dockRemove-meter'); await lp.click('#dockRemove-loadbox'); await lp.waitForTimeout(300);
     const e3 = await ex();
     ok('extras: Remove buttons (keyboard path) bin both, count is 2', e3.count === '2' && !e3.meter && !e3.box, JSON.stringify(e3));
-    await lp.click('#binBtn'); await lp.click('#binDelete-meter'); await lp.click('#binDelete-loadbox'); await lp.waitForTimeout(300);
+    await openDock(); await lp.click('#binDelete-meter'); await lp.click('#binDelete-loadbox'); await lp.waitForTimeout(300);
     ok('extras: Delete forever empties the bin', (await ex()).count === '0');
     await lp.keyboard.press('Escape');
     await lp.screenshot({ path: `${SHOT}/lab-desktop.png` });
