@@ -34,7 +34,7 @@ const sceneWrap = $('sceneWrap');
 // -----------------------------------------------------------------------------
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#1c2b35'); // the lab room (buildLabRoom) fills the view; this only shows past its edges
-scene.fog = new THREE.FogExp2('#1c2b35', 0.006);
+scene.fog = new THREE.FogExp2('#1c2b35', 0.0035);
 
 const BASE_FOV = 34;
 const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 100);
@@ -77,7 +77,7 @@ controls.enableDamping = !reduceMotion;
 controls.dampingFactor = 0.065;
 controls.target.copy(defaultTarget);
 controls.minDistance = 5.2;
-controls.maxDistance = 12;
+controls.maxDistance = 45; // full zoom-out: the whole (large) lab floor fits in view
 controls.maxPolarAngle = Math.PI * 0.82;
 controls.update();
 
@@ -124,6 +124,10 @@ keyLight.shadow.camera.near = 1; keyLight.shadow.camera.far = 18;
 keyLight.shadow.bias = -0.0004;
 keyLight.shadow.normalBias = 0.02;
 scene.add(keyLight);
+scene.add(keyLight.target);
+const KEY_OFFSET = new THREE.Vector3(4.2, 5.5, 6);
+/** The shadow-casting light travels with the machine so its shadow stays sharp wherever it stands. */
+function followMachineWithLight() { keyLight.position.copy(machine.position).add(KEY_OFFSET); keyLight.target.position.copy(machine.position); keyLight.target.updateMatrixWorld(); }
 const rimLight = new THREE.PointLight('#4688bd', 18, 8, 2);
 rimLight.position.set(2.6, 1.7, -1.6);
 scene.add(rimLight);
@@ -755,7 +759,7 @@ function setMouse(event: PointerEvent) {
 }
 function setTip(index: number, x: number, y: number, z = tipGroups[index].position.z) {
   const mx = machine.position.x;
-  tipGroups[index].position.set(THREE.MathUtils.clamp(x, mx - 3.45, mx + 3.45), THREE.MathUtils.clamp(y, -1.09, 0.12), THREE.MathUtils.clamp(z, -3.1, 3.8));
+  tipGroups[index].position.set(THREE.MathUtils.clamp(x, mx - 3.45, mx + 3.45), THREE.MathUtils.clamp(y, -1.09, 0.12), THREE.MathUtils.clamp(z, machine.position.z - 3.1, machine.position.z + 3.8));
   rebuildCable(index);
 }
 /** World position of a tip's resting spot, expressed in the machine's own frame (so a moved / rotated machine keeps its cable layout). */
@@ -1177,7 +1181,7 @@ type EditAction =
   | { kind: 'rotate'; from: number; to: number };
 const history = new History<EditAction>();
 const ROTATE_STEP = THREE.MathUtils.degToRad(15);
-const MOVE_X = 2.8, MOVE_Z_MIN = -1.8, MOVE_Z_MAX = 1.8; // keeps the machine and both cables on the bench
+const MOVE_X = 22, MOVE_Z_MIN = -16, MOVE_Z_MAX = 16; // the machine can go almost anywhere on the large lab floor
 const rig = { x: 0, z: 0, yaw: 0 };
 let machineSelected = false;
 const selectBox = new THREE.BoxHelper(machine, 0xffb020);
@@ -1199,7 +1203,7 @@ function refreshEditUi() {
 function setSelected(value: boolean) { machineSelected = value && labPlaced; refreshEditUi(); }
 function moveRigTo(x: number, z: number) {
   const dx = x - rig.x, dz = z - rig.z;
-  rig.x = x; rig.z = z; machine.position.set(x, 0, z);
+  rig.x = x; rig.z = z; machine.position.set(x, 0, z); followMachineWithLight();
   for (let i = 0; i < 2; i++) { const t = tipGroups[i].position; setTip(i, t.x + dx, t.y, t.z + dz); }
   if (tipsAtRest) separateWires();
   refreshEditUi();

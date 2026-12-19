@@ -51,8 +51,8 @@ export function buildLabRoom(o: LabRoomOptions): THREE.Group {
     ctx.fillStyle = '#34414c'; ctx.fillRect(0, 0, 256, 256);
     ctx.strokeStyle = '#27323b'; ctx.lineWidth = 4; ctx.strokeRect(0, 0, 256, 256);
   }, o.maxAnisotropy);
-  floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping; floorTex.repeat.set(26, 20);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(52, 40), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55, metalness: 0.08 }));
+  floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping; floorTex.repeat.set(80, 64);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(160, 128), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55, metalness: 0.08 }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(0, FLOOR_Y, -2); floor.receiveShadow = true;
   room.add(floor);
 
