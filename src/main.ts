@@ -10,6 +10,7 @@ import { initLoadLab } from './loadlab-ui.ts';
 import { buildLabRoom } from './lab-room.ts';
 import { initLabDock } from './lab-dock.ts';
 import { buildLabProps } from './lab-props.ts';
+import { History } from './history.ts';
 
 // All electrical behaviour (battery, DC-DC / inverter conversion, loads, protection, energy ledger)
 // is computed by ONE deterministic engine in ./sim/. This file only draws its Snapshot and routes input.
@@ -621,7 +622,8 @@ for (let i = 0; i < 2; i++) {
   tipRings.push({ ring, ringMat, glow, glowMat });
 }
 function rebuildCable(index: number) {
-  const start = cableStartPositions[index];
+  machine.updateMatrixWorld(true);
+  const start = machine.localToWorld(cableStartPositions[index].clone()); // follows the machine when it is moved or rotated
   const end = tipGroups[index].position;
   const sag = Math.min(0.33, Math.abs(end.x - start.x) * 0.075);
   const control = new THREE.Vector3((start.x + end.x) / 2, (start.y + end.y) / 2 - sag, (start.z + end.z) / 2 - 0.23);
@@ -717,7 +719,7 @@ let isOn = false;
 let labPlaced = true;
 function setLabPlaced(value: boolean) {
   if (value === labPlaced) return;
-  if (!value) { coordinator.disconnectLoad(); lastSyncKey = ''; setPower(false); separateWires(); clearWireSelection(); hoverTip = -1; activeTip = -1; activeDial = false; }
+  if (!value) { setSelected(false); coordinator.disconnectLoad(); lastSyncKey = ''; setPower(false); separateWires(); clearWireSelection(); hoverTip = -1; activeTip = -1; activeDial = false; }
   labPlaced = value;
   for (const o of [machine, sparkPoints, boltGroup, ...cableMeshes, ...tipGroups]) o.visible = value;
   canvas.dataset.labPlaced = String(value);
@@ -751,10 +753,17 @@ function setMouse(event: PointerEvent) {
   mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 }
-function setTip(index: number, x: number, y: number) {
-  tipGroups[index].position.set(THREE.MathUtils.clamp(x, -3.45, 3.45), THREE.MathUtils.clamp(y, -1.09, 0.12), 1.32);
+function setTip(index: number, x: number, y: number, z = tipGroups[index].position.z) {
+  const mx = machine.position.x;
+  tipGroups[index].position.set(THREE.MathUtils.clamp(x, mx - 3.45, mx + 3.45), THREE.MathUtils.clamp(y, -1.09, 0.12), THREE.MathUtils.clamp(z, -3.1, 3.8));
   rebuildCable(index);
 }
+/** World position of a tip's resting spot, expressed in the machine's own frame (so a moved / rotated machine keeps its cable layout). */
+function restTipWorld(index: number, localX: number) {
+  machine.updateMatrixWorld(true);
+  return machine.localToWorld(new THREE.Vector3(index === 0 ? -localX : localX, -1.09, 1.32));
+}
+function placeTipLocal(index: number, localX: number) { const w = restTipWorld(index, localX); setTip(index, w.x, w.y, w.z); }
 function exposedTipPosition(index: number) {
   return tipGroups[index].position.clone().add(new THREE.Vector3(index === 0 ? 0.23 : -0.23, 0, 0));
 }
@@ -836,8 +845,8 @@ function setPower(value: boolean) {
 function touchWires() {
   const guard = coordinator.canTouchLeads();
   if (!guard.ok) { clearWireSelection(); showWireHint(guard.reason, false); return; } // a connected load is never replaced by a short
-  setTip(0, -0.23, -1.09);
-  setTip(1, 0.23, -1.09);
+  placeTipLocal(0, 0.23);
+  placeTipLocal(1, 0.23);
   tipsAtRest = false;
   clearWireSelection();
 }
@@ -854,8 +863,8 @@ function updateTipRestX() {
   tipRestX = camera.aspect >= 1.45 ? TIP_REST_X : Math.min(TIP_REST_X, Math.max(0.9, halfWidth - 0.3));
 }
 function separateWires() {
-  setTip(0, -tipRestX, -1.09);
-  setTip(1, tipRestX, -1.09);
+  placeTipLocal(0, tipRestX);
+  placeTipLocal(1, tipRestX);
   tipsAtRest = true;
   clearWireSelection();
 }
@@ -1109,12 +1118,12 @@ function setPanel(open: boolean, tab?: TabId) {
   stageEl.classList.toggle('panel-open', open);
   panelToggle.setAttribute('aria-expanded', String(open));
   panelToggle.setAttribute('aria-label', open ? 'Close controls panel' : 'Controls');
-  if (open && (!was || tab)) tabButtons[TAB_IDS.indexOf(activeTab)].focus({ preventScroll: true }); // opening: focus lands on the active tab
+  if (open && (!was || tab)) $('panelClose').focus({ preventScroll: true }); // opening: focus lands inside the panel (its tab row is hidden: the Control Room is a single console)
   else if (!open && was && focusWasInside) panelToggle.focus({ preventScroll: true });              // closing: never leave focus in a hidden panel
 }
 panelToggle.addEventListener('click', () => setPanel(!isPanelOpen()));
 $('panelClose').addEventListener('click', () => setPanel(false));
-function openHelp() { setPanel(true, 'help'); }
+function openHelp() { setPanel(true, 'controls'); }
 // Load Lab (now inside the Component Workbench, see index.html #workbench): collects parameters, builds a typed Load through the existing factories and asks the coordinator to
 // connect it. Results are read from the engine snapshot only.
 const loadLab = initLoadLab({ coordinator, leadsTouching: hasContact, announce, forceSync: () => { lastSyncKey = ''; } });
@@ -1135,9 +1144,10 @@ function paintMeter(force = false) {
   lastMeterAt = now;
   labProps.setReading(meterPlaced && labPlaced ? { volts: snap.output.voltage, amps: snap.output.currentA, watts: snap.output.pRealW } : null);
 }
-initLabDock({
-  place: () => { setLabPlaced(true); syncLoadBox(); paintMeter(true); },
-  remove: () => { setLabPlaced(false); boxConnected = false; paintMeter(true); },
+let replaying = false; // true while Ctrl+Z / Ctrl+Y re-applies an action, so it is not recorded again
+const labDock = initLabDock({
+  place: () => { setLabPlaced(true); syncLoadBox(); paintMeter(true); refreshEditUi(); },
+  remove: () => { setLabPlaced(false); boxConnected = false; paintMeter(true); if (!replaying) history.push({ kind: 'delete' }); refreshEditUi(); },
   announce,
   extras: [
     { id: 'meter', name: 'Digital Multimeter', hint: 'Reads the unit output: V, A, W', place: () => { meterPlaced = true; labProps.meter.visible = true; paintMeter(true); }, remove: () => { meterPlaced = false; labProps.meter.visible = false; } },
@@ -1160,10 +1170,139 @@ cameraRadios.forEach((r, i) => {
 });
 $('motionSetting').textContent = `Follows your system “reduce motion” setting. Currently: ${reduceMotion ? 'reduced motion is ON (no camera inertia or pulsing effects).' : 'normal motion.'}`;
 
+// ---- Machine editing: click to select, drag to move, R to rotate, Delete to bin, Ctrl+Z / Ctrl+Y to undo / redo ----------------
+type EditAction =
+  | { kind: 'delete' }
+  | { kind: 'move'; from: { x: number; z: number }; to: { x: number; z: number } }
+  | { kind: 'rotate'; from: number; to: number };
+const history = new History<EditAction>();
+const ROTATE_STEP = THREE.MathUtils.degToRad(15);
+const MOVE_X = 2.8, MOVE_Z_MIN = -1.8, MOVE_Z_MAX = 1.8; // keeps the machine and both cables on the bench
+const rig = { x: 0, z: 0, yaw: 0 };
+let machineSelected = false;
+const selectBox = new THREE.BoxHelper(machine, 0xffb020);
+{ const m = selectBox.material as THREE.LineBasicMaterial; m.depthTest = false; m.transparent = true; m.opacity = 0.95; selectBox.renderOrder = 30; }
+selectBox.visible = false; scene.add(selectBox);
+const selState = document.getElementById('selState'), selRotL = document.getElementById('selRotL') as HTMLButtonElement | null, selRotR = document.getElementById('selRotR') as HTMLButtonElement | null;
+const selDelete = document.getElementById('selDelete') as HTMLButtonElement | null, undoBtn = document.getElementById('undoBtn') as HTMLButtonElement | null, redoBtn = document.getElementById('redoBtn') as HTMLButtonElement | null;
+function refreshEditUi() {
+  selectBox.visible = machineSelected && labPlaced;
+  if (selectBox.visible) { machine.updateMatrixWorld(true); selectBox.update(); }
+  canvas.dataset.machineSelected = String(machineSelected && labPlaced);
+  canvas.dataset.rigX = rig.x.toFixed(3); canvas.dataset.rigZ = rig.z.toFixed(3); canvas.dataset.rigYaw = rig.yaw.toFixed(4);
+  const live = machineSelected && labPlaced;
+  if (selState) selState.textContent = !labPlaced ? 'Machine is in the Recycle Bin.' : live ? 'Volta V-415 selected. Drag it to move, R to rotate, Delete to bin.' : 'Click the machine to select it.';
+  for (const b of [selRotL, selRotR, selDelete]) if (b) b.disabled = !live;
+  if (undoBtn) undoBtn.disabled = !history.canUndo;
+  if (redoBtn) redoBtn.disabled = !history.canRedo;
+}
+function setSelected(value: boolean) { machineSelected = value && labPlaced; refreshEditUi(); }
+function moveRigTo(x: number, z: number) {
+  const dx = x - rig.x, dz = z - rig.z;
+  rig.x = x; rig.z = z; machine.position.set(x, 0, z);
+  for (let i = 0; i < 2; i++) { const t = tipGroups[i].position; setTip(i, t.x + dx, t.y, t.z + dz); }
+  if (tipsAtRest) separateWires();
+  refreshEditUi();
+}
+function rotateRigTo(yaw: number) {
+  const d = yaw - rig.yaw;
+  rig.yaw = yaw; machine.rotation.y = yaw;
+  if (tipsAtRest) separateWires();
+  else for (let i = 0; i < 2; i++) { const rel = tipGroups[i].position.clone().sub(machine.position); rel.applyAxisAngle(new THREE.Vector3(0, 1, 0), d); setTip(i, machine.position.x + rel.x, tipGroups[i].position.y, machine.position.z + rel.z); }
+  refreshEditUi();
+}
+function rotateBy(step: number) {
+  if (!labPlaced) return;
+  const from = rig.yaw; rotateRigTo(from + step); history.push({ kind: 'rotate', from, to: rig.yaw }); refreshEditUi();
+  announce(`Machine rotated to ${Math.round(THREE.MathUtils.radToDeg(rig.yaw)) % 360}°.`);
+}
+function deleteSelected() { if (machineSelected && labPlaced) labDock?.remove('volta'); }
+function undo() {
+  const a = history.undo();
+  if (!a) { announce('Nothing to undo.'); return; }
+  replaying = true;
+  try {
+    if (a.kind === 'delete') { if (labDock?.restore('volta')) { setSelected(true); announce('Undo: the machine is back in the lab.'); } else announce('Cannot undo: the machine was already placed again or deleted forever.'); }
+    else if (a.kind === 'move') { moveRigTo(a.from.x, a.from.z); announce('Undo: move reverted.'); }
+    else { rotateRigTo(a.from); announce('Undo: rotation reverted.'); }
+  } finally { replaying = false; refreshEditUi(); }
+}
+function redo() {
+  const a = history.redo();
+  if (!a) { announce('Nothing to redo.'); return; }
+  replaying = true;
+  try {
+    if (a.kind === 'delete') { labDock?.remove('volta'); announce('Redo: the machine is in the Recycle Bin again.'); }
+    else if (a.kind === 'move') { moveRigTo(a.to.x, a.to.z); announce('Redo: move applied again.'); }
+    else { rotateRigTo(a.to); announce('Redo: rotation applied again.'); }
+  } finally { replaying = false; refreshEditUi(); }
+}
+selRotL?.addEventListener('click', () => rotateBy(-ROTATE_STEP));
+selRotR?.addEventListener('click', () => rotateBy(ROTATE_STEP));
+selDelete?.addEventListener('click', deleteSelected);
+undoBtn?.addEventListener('click', undo);
+redoBtn?.addEventListener('click', redo);
+// Pointer: press on the machine body selects it and, once the pointer has moved, drags it across the bench. A press on empty space deselects (unless it was an orbit drag).
+const benchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GROUND_TOP_Y); // re-levelled to the grabbed point's height on every press, so the ray always meets it
+const bodyHitPoint = new THREE.Vector3();
+let bodyDrag: { id: number; downX: number; downY: number; offX: number; offZ: number; moved: boolean; fromX: number; fromZ: number } | null = null;
+let emptyDown: { x: number; y: number } | null = null;
+function pickBody(): THREE.Intersection | undefined {
+  raycaster.setFromCamera(mouse, camera);
+  return raycaster.intersectObject(machine, true)[0];
+}
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  setMouse(event);
+  const grabbed = labPlaced ? pickBody() : undefined;
+  if (grabbed) {
+    benchPlane.constant = -grabbed.point.y; // horizontal plane through the point under the pointer
+    raycaster.setFromCamera(mouse, camera);
+    const hit = raycaster.ray.intersectPlane(benchPlane, bodyHitPoint);
+    bodyDrag = { id: event.pointerId, downX: event.clientX, downY: event.clientY, offX: hit ? machine.position.x - bodyHitPoint.x : 0, offZ: hit ? machine.position.z - bodyHitPoint.z : 0, moved: false, fromX: rig.x, fromZ: rig.z };
+    setSelected(true);
+    lockPointer(event); // the camera must not orbit while the machine is being held
+    canvas.style.cursor = 'move';
+  } else emptyDown = { x: event.clientX, y: event.clientY };
+}, { capture: true });
+canvas.addEventListener('pointermove', (event) => {
+  if (bodyDrag && event.pointerId === bodyDrag.id) {
+    if (!bodyDrag.moved && Math.hypot(event.clientX - bodyDrag.downX, event.clientY - bodyDrag.downY) > (event.pointerType === 'mouse' ? 5 : 9)) bodyDrag.moved = true;
+    if (bodyDrag.moved) {
+      setMouse(event); raycaster.setFromCamera(mouse, camera);
+      if (raycaster.ray.intersectPlane(benchPlane, bodyHitPoint)) moveRigTo(THREE.MathUtils.clamp(bodyHitPoint.x + bodyDrag.offX, -MOVE_X, MOVE_X), THREE.MathUtils.clamp(bodyHitPoint.z + bodyDrag.offZ, MOVE_Z_MIN, MOVE_Z_MAX));
+      canvas.style.cursor = 'move';
+    }
+    return;
+  }
+  if (labPlaced && activeTip < 0 && !activeDial && event.pointerType === 'mouse') {
+    setMouse(event);
+    if (hoverTip < 0 && !raycaster.intersectObjects([powerButtonGroup, dialGroup, modeGroup], true).length && pickBody()) canvas.style.cursor = 'move';
+  }
+});
+function finishBodyPointer(event: PointerEvent) {
+  if (bodyDrag && event.pointerId === bodyDrag.id) {
+    const d = bodyDrag; bodyDrag = null;
+    if (d.moved && event.type === 'pointerup' && (d.fromX !== rig.x || d.fromZ !== rig.z)) { history.push({ kind: 'move', from: { x: d.fromX, z: d.fromZ }, to: { x: rig.x, z: rig.z } }); refreshEditUi(); announce('Machine moved. Ctrl+Z undoes it.'); }
+    else if (d.moved && event.type === 'pointercancel') moveRigTo(d.fromX, d.fromZ);
+  } else if (emptyDown && event.type === 'pointerup' && Math.hypot(event.clientX - emptyDown.x, event.clientY - emptyDown.y) < 5) setSelected(false);
+  emptyDown = null;
+}
+canvas.addEventListener('pointerup', finishBodyPointer);
+canvas.addEventListener('pointercancel', finishBodyPointer);
+refreshEditUi();
+
 // Keyboard shortcuts: Space power, arrows voltage, T connect tips, S separate,
-// X emergency power-off, M switch AC/DC, R reset camera, P panel, ? help.
+// X emergency power-off, M switch AC/DC, R rotate machine (Shift+R the other way), Home reset camera, Delete bin the selected machine,
+// Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo, P panel, ? help.
 window.addEventListener('keydown', (event) => {
   if ((event.target as HTMLElement | null)?.closest?.('#workbench')) return; // keys typed inside the Workbench panel never act on the machine (see workbench-ui.ts)
+  const typing = (event.target as HTMLElement | null)?.closest?.('input:not([type="range"]),textarea,select,[contenteditable="true"]');
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !typing) { // real-world undo / redo
+    const k = event.key.toLowerCase();
+    if (k === 'z' && !event.shiftKey) { event.preventDefault(); undo(); return; }
+    if (k === 'y' || (k === 'z' && event.shiftKey)) { event.preventDefault(); redo(); return; }
+  }
   // Browser / OS shortcuts (Ctrl+P print, Ctrl+X cut, Ctrl+R reload, Cmd+...) must never drive the machine.
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
   const target = event.target as HTMLElement;
@@ -1176,9 +1315,11 @@ window.addEventListener('keydown', (event) => {
   else if (event.key.toLowerCase() === 's') separateWires();
   else if (event.key.toLowerCase() === 'x') setPower(false);
   else if (event.key.toLowerCase() === 'm') setMode(sourceMode === 'AC' ? 'DC' : 'AC');
-  else if (event.key.toLowerCase() === 'r') resetCamera();
+  else if (event.key.toLowerCase() === 'r') rotateBy(event.shiftKey ? -ROTATE_STEP : ROTATE_STEP);
+  else if (event.key === 'Home') resetCamera();
+  else if ((event.key === 'Delete' || event.key === 'Backspace') && !typing) { event.preventDefault(); deleteSelected(); }
   else if (event.key.toLowerCase() === 'p') setPanel(!isPanelOpen());
-  else if (event.key === 'Escape') setPanel(false);
+  else if (event.key === 'Escape') { setPanel(false); setSelected(false); }
   else if (event.key === '?') openHelp();
 });
 
@@ -1207,7 +1348,7 @@ function resize() {
   camera.updateProjectionMatrix();
   const before = tipRestX;
   updateTipRestX();
-  if (tipsAtRest && Math.abs(tipRestX - before) > 1e-6) { setTip(0, -tipRestX, -1.09); setTip(1, tipRestX, -1.09); } // keep untouched tips on screen
+  if (tipsAtRest && Math.abs(tipRestX - before) > 1e-6) { placeTipLocal(0, tipRestX); placeTipLocal(1, tipRestX); } // keep untouched tips on screen
 }
 new ResizeObserver(resize).observe(sceneWrap);
 window.addEventListener('resize', resize);

@@ -57,7 +57,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   const conn = async () => (await snap()).inputs.connection;
   const selected = () => page.evaluate(() => document.getElementById('sceneCanvas').dataset.wireSelected);
   const click = async (p) => { await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.up(); };
-  const resetView = async () => { await page.keyboard.press('r'); await settle(500); };
+  const resetView = async () => { await page.keyboard.press('Home'); await settle(500); };
 
   // ---- initial state + drawer
   let s = await snap();
@@ -68,7 +68,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   await page.keyboard.press('Escape'); ok('Escape closes the drawer', !(await drawer()));
 
   // =============================== camera modes, cable interaction (real pointer input) ===============================
-  await page.keyboard.press('r'); await settle(600);
+  await page.keyboard.press('Home'); await settle(600);
   const c0 = await cam();
   ok('camera button exists, shows VIEW FREE, has aria-label + title', (await btnText()) === 'VIEW FREE' && /Camera control: VIEW FREE/.test(await page.getAttribute('#cameraModeBtn', 'aria-label')) && !!(await page.getAttribute('#cameraModeBtn', 'title')));
   ok('default camera at the documented start position', Math.abs(c0.x - 0.2) < 0.01 && Math.abs(c0.y - 0.45) < 0.01 && Math.abs(c0.z - 7.5) < 0.01, JSON.stringify(c0));
@@ -133,7 +133,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   ok('cam 13: Detail View still repositions the camera while LOCKED, mode unchanged', Math.abs(det.z - 5.75) < 0.05 && (await mode()) === 'locked', JSON.stringify(det));
   await dragCanvas(300, 250, 460, 300); await page.mouse.wheel(0, -400); await settle(800);
   ok('cam 13: LOCKED still holds after Detail View', moved(det, await cam()) < 0.01);
-  await page.keyboard.press('r'); await settle(500);
+  await page.keyboard.press('Home'); await settle(500);
   const rs = await cam();
   ok('cam 14: R reset repositions the camera while LOCKED, mode unchanged', Math.abs(rs.z - 7.5) < 0.05 && (await mode()) === 'locked' && (await btnText()) === 'VIEW LOCKED');
   await dragCanvas(300, 250, 460, 300); await settle(700);
@@ -415,7 +415,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
     for (const m of ['free', 'locked', 'zoom-only', 'rotate-only']) {
       while ((await tmode()) !== m) await tp.click('#cameraModeBtn');
       for (const g of ['rotate', 'pinch', 'pan']) {
-        await tp.keyboard.press('r'); await tp.waitForTimeout(1200); // reset view; the camera MODE must survive this
+        await tp.keyboard.press('Home'); await tp.waitForTimeout(1200); // reset view; the camera MODE must survive this
         const s0 = await tstate(); await gestures[g]();
         const want = expectations[m][g];
         let s1 = s0, res = classify(s0, s0); const t0 = Date.now();
@@ -485,7 +485,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     // AC / DC radio group is synchronised with the 3D lever state, the M key and aria
     const modeState = () => pg.evaluate(() => ({ canvas: document.getElementById('sceneCanvas').dataset.sourceMode, ac: document.getElementById('modeAcBtn').getAttribute('aria-checked'), dc: document.getElementById('modeDcBtn').getAttribute('aria-checked'), unit: document.getElementById('voltageUnit').textContent, desc: document.getElementById('modeDesc').textContent }));
     await pg.click('#panelToggle'); await pg.waitForTimeout(400);
-    ok('opening the panel moves focus to the active tab inside it', (await pg.evaluate(() => document.activeElement && document.activeElement.id)) === 'tab-controls');
+    ok('opening the panel moves focus inside it (close button)', (await pg.evaluate(() => document.activeElement && document.activeElement.id)) === 'panelClose');
     await pg.click('#modeDcBtn');
     let m1 = await modeState();
     ok('AC/DC buttons: DC click switches mode (scene, aria-checked, unit text, description)', m1.canvas === 'DC' && m1.dc === 'true' && m1.ac === 'false' && /DC/.test(m1.unit) && /DC/.test(m1.desc), JSON.stringify(m1));
@@ -508,11 +508,10 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     // closed panel is not reachable by keyboard
     const hiddenReachable = await pg.evaluate(() => { const panel = document.getElementById('controlPanel'); return getComputedStyle(panel).visibility !== 'hidden'; });
     ok('closed panel is visibility:hidden (not tabbable)', !hiddenReachable);
-    // Help lives inside the Controls panel: ? opens the panel on the Help tab, focus lands on that tab
+    // The Control Room is a single console (no tabs): ? simply opens it
     await pg.keyboard.press('?'); await pg.waitForTimeout(400);
-    const hp = await pg.evaluate(() => ({ open: document.querySelector('.stage').classList.contains('panel-open'), tab: document.querySelector('[role=tab][aria-selected=true]')?.id, focus: document.activeElement.id, pane: !document.getElementById('pane-help').hidden }));
-    ok('? opens the Controls panel on the Help tab and moves focus to that tab', hp.open && hp.tab === 'tab-help' && hp.focus === 'tab-help' && hp.pane, JSON.stringify(hp));
-    ok('Help tab lists the shortcuts in a real table with header cells', (await pg.locator('#pane-help table th[scope="col"]').count()) === 2 && (await pg.locator('#pane-help kbd').count()) >= 10);
+    const hp = await pg.evaluate(() => ({ open: document.querySelector('.stage').classList.contains('panel-open'), tabsVisible: [...document.querySelectorAll('#controlPanel [role=tab]')].some((t) => t.offsetParent !== null), pane: !document.getElementById('pane-controls').hidden }));
+    ok('? opens the Control Room: one pane, no visible tab row', hp.open && !hp.tabsVisible && hp.pane, JSON.stringify(hp));
     await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
     ok('Escape closes the panel and returns focus to the Controls button', !(await pg.evaluate(() => document.querySelector('.stage').classList.contains('panel-open'))) && (await pg.evaluate(() => document.activeElement.id)) === 'panelToggle');
     // heading structure and accessible names
@@ -580,23 +579,8 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }); await ctx.addInitScript(SEEN_INIT);
     const pg = await ctx.newPage(); await gotoReady(pg);
     await pg.click('#panelToggle'); await pg.waitForTimeout(500);
-    const names = await pg.evaluate(() => [...document.querySelectorAll('#controlPanel [role=tab]')].map((t) => t.getAttribute('aria-label') || t.textContent.trim()));
-    ok('Controls panel has the five Control Room sections as tabs (no Load Lab)', names.join('|') === 'Controls|Settings|Help|Learning Hub|Limitations & Safety', names.join('|'));
-    ok('Controls tab holds Main Power, AC/DC, voltage, wire and camera controls', (await pg.evaluate(() => ['powerBtn', 'modeAcBtn', 'modeDcBtn', 'voltageSlider', 'touchWiresBtn', 'separateWiresBtn', 'resetCameraBtn'].every((i) => document.getElementById('pane-controls').contains(document.getElementById(i))))));
-    await pg.focus('#tab-controls'); await pg.keyboard.press('ArrowRight'); await pg.waitForTimeout(150);
-    ok('ArrowRight on the tab list selects and focuses the next tab (Settings)', (await pg.evaluate(() => document.activeElement.id)) === 'tab-settings' && (await attr(pg, '#tab-settings', 'aria-selected')) === 'true' && !(await pg.locator('#pane-settings').isHidden()));
-    ok('Settings tab: camera radio group with four options and a motion note', (await pg.locator('#cameraModeRadios [role=radio]').count()) === 4 && /reduce/i.test(await pg.locator('#motionSetting').textContent()));
-    await pg.click('#cameraModeRadios [data-camera-mode="zoom-only"]'); await pg.waitForTimeout(200);
-    ok('Settings camera mode changes the scene and the header button', (await attr(pg, '#sceneCanvas', 'data-camera-mode')) === 'zoom-only' && /ZOOM/i.test(await pg.locator('#cameraModeLabel').textContent()));
-    await pg.click('#cameraModeRadios [data-camera-mode="free"]');
-    await pg.click('#tab-help'); await pg.waitForTimeout(150);
-    ok('Help tab: operating instructions, wire instructions and a shortcut table', (await pg.locator('#pane-help h3').count()) >= 3 && (await pg.locator('#pane-help table').count()) === 1);
-    await pg.click('#tab-learn'); await pg.waitForTimeout(150);
-    const links = await pg.evaluate(() => [...document.querySelectorAll('#pane-learn a[href]')].map((a) => a.getAttribute('href')));
-    const want = ['/learn/', '/learn/dc-dc-converter-fundamentals/', '/learn/single-phase-h-bridge-inverter/', '/learn/battery-equivalent-circuit-model/', '/learn/ac-vs-dc-output/', '/learn/model-limitations-and-safety/'];
-    ok('Learning Hub tab: overview and the five lessons are real links', want.every((l) => links.includes(l)), links.join(','));
-    await pg.click('#tab-safety'); await pg.waitForTimeout(150);
-    ok('Limitations & Safety tab: assumptions, limitations and the full-lesson link', (await pg.locator('#pane-safety h3').count()) >= 2 && (await pg.locator('#pane-safety a[href="/learn/model-limitations-and-safety/"]').count()) === 1);
+    const room = await pg.evaluate(() => ({ tabs: [...document.querySelectorAll('#controlPanel [role=tab]')].filter((t) => t.offsetParent !== null).length, title: document.querySelector('.room-title h2')?.textContent, radios: [...document.querySelectorAll('#cameraModeRadios button')].filter((b) => b.offsetParent !== null).length, filler: ['arcStatus', 'batteryState', 'convEff'].filter((i) => document.getElementById(i)?.offsetParent !== null), ctl: ['powerBtn', 'modeAcBtn', 'modeDcBtn', 'voltageSlider', 'touchWiresBtn', 'separateWiresBtn', 'selDelete', 'undoBtn', 'redoBtn', 'selRotL', 'selRotR'].every((i) => document.getElementById('pane-controls').contains(document.getElementById(i))) }));
+    ok('Control Room: single console titled CONTROL ROOM, no tabs, no camera-mode buttons, no filler rows, all controls present', room.tabs === 0 && room.title === 'CONTROL ROOM' && room.radios === 0 && room.filler.length === 0 && room.ctl, JSON.stringify(room));
     await pg.click('#panelClose'); await pg.waitForTimeout(300);
     ok('closing the panel returns to the clean scene and focus to the Controls button', !(await pg.evaluate(() => document.querySelector('.stage').classList.contains('panel-open'))) && (await pg.evaluate(() => document.activeElement.id)) === 'panelToggle');
     await ctx.close();
@@ -1063,8 +1047,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     ok('keyboard: plain P still toggles the Controls panel', (await ui()).panel === true);
     await lp.keyboard.press('Escape'); await lp.waitForTimeout(200);
     await lp.keyboard.press('?'); await lp.waitForTimeout(300);
-    await lp.click('#tab-learn'); await lp.waitForTimeout(200);
-    const linkOk = await lp.evaluate(() => { const a = [...document.querySelectorAll('#controlPanel a[href]')].find((x) => x.getClientRects().length); if (!a) return false; a.focus(); return document.activeElement === a; });
+    const linkOk = await lp.evaluate(() => { const a = [...document.querySelectorAll('#controlPanel .room-foot a[href]')].find((x) => x.getClientRects().length); if (!a) return false; a.focus(); return document.activeElement === a; });
     await lp.keyboard.press(' '); await lp.waitForTimeout(300);
     ok('keyboard: Space on a focused link does not switch the power on', linkOk && (await ui()).on === false);
     await lp.keyboard.press('Escape'); await lp.waitForTimeout(200); await blur();
@@ -1109,6 +1092,28 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await openDock(); await lp.click('#binDelete-meter'); await lp.click('#binDelete-loadbox'); await lp.waitForTimeout(300);
     ok('extras: Delete forever empties the bin', (await ex()).count === '0');
     await lp.keyboard.press('Escape');
+    // Machine editing: select, drag, rotate (R), Delete, Ctrl+Z / Ctrl+Y
+    const rg = () => lp.evaluate(() => { const d = document.getElementById('sceneCanvas').dataset; return { sel: d.machineSelected, x: Number(d.rigX), z: Number(d.rigZ), yaw: Number(d.rigYaw), placed: d.labPlaced }; });
+    await blur(); await lp.keyboard.press('Escape');
+    await lp.mouse.click(470, 300); await lp.waitForTimeout(250);
+    ok('edit: clicking the machine body selects it (highlight box on)', (await rg()).sel === 'true', JSON.stringify(await rg()));
+    await lp.mouse.move(470, 300); await lp.mouse.down(); await lp.mouse.move(540, 300, { steps: 4 }); await lp.mouse.move(640, 300, { steps: 6 }); await lp.mouse.up(); await lp.waitForTimeout(300);
+    const g1 = await rg();
+    ok('edit: dragging the machine body moves it along the bench', g1.x > 0.3, JSON.stringify(g1));
+    await lp.keyboard.press('r'); await lp.waitForTimeout(200); const g2 = await rg();
+    ok('edit: R rotates the machine by 15 degrees', Math.abs(g2.yaw - 0.2618) < 0.01, JSON.stringify(g2));
+    await lp.keyboard.press('Delete'); await lp.waitForTimeout(300); const g3 = await rg(); const c3 = await ui();
+    ok('edit: Delete bins the selected machine (power off, bin count 1)', g3.placed === 'false' && c3.count === '1' && c3.on === false, JSON.stringify({ g3, c3 }));
+    await lp.keyboard.press('Control+z'); await lp.waitForTimeout(300); const g4 = await rg(); const c4 = await ui();
+    ok('edit: Ctrl+Z brings the machine back from the bin (bin empty again)', g4.placed === 'true' && g4.sel === 'true' && c4.count === '0', JSON.stringify({ g4, c4 }));
+    await lp.keyboard.press('Control+z'); await lp.waitForTimeout(200); const g5 = await rg();
+    ok('edit: next Ctrl+Z undoes the rotation', Math.abs(g5.yaw) < 0.01 && g5.x === g1.x, JSON.stringify(g5));
+    await lp.keyboard.press('Control+z'); await lp.waitForTimeout(200); const g6 = await rg();
+    ok('edit: next Ctrl+Z undoes the move (machine back at the start)', Math.abs(g6.x) < 0.01, JSON.stringify(g6));
+    await lp.keyboard.press('Control+y'); await lp.waitForTimeout(200); const g7 = await rg();
+    ok('edit: Ctrl+Y redoes the move', Math.abs(g7.x - g1.x) < 0.01, JSON.stringify(g7));
+    await lp.mouse.click(120, 500); await lp.waitForTimeout(250);
+    ok('edit: clicking empty space deselects', (await rg()).sel === 'false');
     await lp.screenshot({ path: `${SHOT}/lab-desktop.png` });
     await lctx.close();
   }

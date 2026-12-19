@@ -615,3 +615,24 @@ body:has(#sceneCanvas[data-lab-placed="false"]) .empty-hint { display: block; }
 .bin-panel .dock-item { width: 100%; box-sizing: border-box; }
 .bin-panel .dock-name { flex: 1; }
 @media (max-width: 700px) { .lab-dock { left: 8px; right: auto; } .bin-panel { width: min(300px, calc(100vw - 16px)); } }
+
+/* ------------------------------------------------ Control Room: one console, no tabs, no filler */
+.room-title { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 4px 6px 10px; }
+.room-title h2 { margin: 0; font: 800 13px var(--font-ui); letter-spacing: 0.16em; color: var(--text-primary); }
+.room-led { width: 9px; height: 9px; border-radius: 50%; background: var(--success); box-shadow: 0 0 8px var(--success); }
+.stage:not(:has(#sceneCanvas[data-lab-placed="false"])) .room-led { animation: none; }
+.tabs[hidden] { display: none; }
+.inspector-card { border-color: #2f4a5c; background: linear-gradient(180deg, #101c28, #0c1520); }
+.sel-state { margin: 4px 0 10px; font-size: var(--fs-small); color: var(--text-secondary); }
+.sel-actions { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.room-btn { min-height: 40px; display: grid; place-items: center; border: 1px solid var(--border-control, #6f849a); border-radius: 8px; background: #101a26; color: var(--text-primary); cursor: pointer; }
+.room-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.room-btn:hover:not(:disabled) { background: #172536; border-color: #9db0c3; }
+.room-btn:disabled { opacity: 0.4; cursor: default; }
+.room-btn:focus-visible { outline: 2px solid var(--c-cyan, #60c7f2); outline-offset: 2px; }
+.room-danger:not(:disabled) { border-color: #ff6b76; color: var(--c-red); }
+#pane-controls .lead-row, #pane-controls .arc-status, #pane-controls .telemetry-foot, #pane-controls .view-card, #pane-controls .range-labels { display: none; }
+#pane-controls .metric strong { font-family: var(--font-mono, ui-monospace, monospace); letter-spacing: 0.02em; }
+.room-foot { margin: 6px 4px 10px; font-size: var(--fs-small); color: var(--text-secondary); text-align: center; }
+.room-foot a { color: var(--green-soft); }
+.fault-short { margin: 0 0 8px; font-size: var(--fs-small); color: var(--text-secondary); }

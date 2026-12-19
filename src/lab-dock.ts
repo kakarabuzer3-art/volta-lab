@@ -27,6 +27,10 @@ export interface LabDockHooks {
 export interface LabDock {
   readonly isPlaced: (id?: string) => boolean;
   readonly isBinned: (id?: string) => boolean;
+  /** Move an item from the bench to the Recycle Bin (same as the Remove button). */
+  readonly remove: (id?: string) => void;
+  /** Bring an item back from the bin (undo of a delete). Returns false when it is not in the bin any more (deleted forever or never removed). */
+  readonly restore: (id?: string) => boolean;
 }
 
 const UNIT_ID = 'volta';
@@ -123,5 +127,13 @@ export function initLabDock(hooks: LabDockHooks): LabDock | null {
   attachGripDrag(dock, { grip: '.dock-grip-out', idKey: 'item', drop: binBtn, label: (id) => `${nameOf(id)}: drop on the bin`, onDrop: (id) => remove(id) });
 
   paint();
-  return { isPlaced: (id = UNIT_ID) => state.get(id)?.placed ?? false, isBinned: (id = UNIT_ID) => state.get(id)?.binned ?? false };
+  return {
+    isPlaced: (id = UNIT_ID) => state.get(id)?.placed ?? false,
+    isBinned: (id = UNIT_ID) => state.get(id)?.binned ?? false,
+    remove: (id = UNIT_ID) => { if (state.has(id)) remove(id); },
+    restore: (id = UNIT_ID) => {
+      if (!state.get(id)?.binned) return false;
+      place(id, 'bin'); if (binnedCount() === 0) setBinOpen(false); return true;
+    },
+  };
 }
