@@ -1153,6 +1153,18 @@ const labDock = initLabDock({
   place: () => { setLabPlaced(true); syncLoadBox(); paintMeter(true); refreshEditUi(); },
   remove: () => { setLabPlaced(false); boxConnected = false; paintMeter(true); if (!replaying) history.push({ kind: 'delete' }); refreshEditUi(); },
   announce,
+  dropAt: (cx, cy) => {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = ((cx - rect.left) / rect.width) * 2 - 1; mouse.y = -((cy - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(mouse, camera);
+    const hit = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -GROUND_TOP_Y), new THREE.Vector3());
+    if (!hit || hit.distanceTo(camera.position) > 30) return false; // the pointer is above the horizon or far away: keep the machine where it was
+    const x = THREE.MathUtils.clamp(hit.x, -MOVE_X, MOVE_X), z = THREE.MathUtils.clamp(hit.z, MOVE_Z_MIN, MOVE_Z_MAX), fromX = rig.x, fromZ = rig.z;
+    moveRigTo(x, z);
+    if (!replaying && (fromX !== x || fromZ !== z)) history.push({ kind: 'move', from: { x: fromX, z: fromZ }, to: { x, z } });
+    refreshEditUi(); setSelected(true);
+    return true;
+  },
   extras: [
     { id: 'meter', name: 'Digital Multimeter', hint: 'Reads the unit output: V, A, W', place: () => { meterPlaced = true; labProps.meter.visible = true; paintMeter(true); }, remove: () => { meterPlaced = false; labProps.meter.visible = false; } },
     { id: 'loadbox', name: 'Load box 100 Ω', hint: 'Resistive load, illustrative', place: () => { loadBoxPlaced = true; labProps.loadBox.visible = true; syncLoadBox(); }, remove: () => { loadBoxPlaced = false; labProps.loadBox.visible = false; syncLoadBox(); } },
@@ -1184,14 +1196,9 @@ const ROTATE_STEP = THREE.MathUtils.degToRad(15);
 const MOVE_X = 22, MOVE_Z_MIN = -16, MOVE_Z_MAX = 16; // the machine can go almost anywhere on the large lab floor
 const rig = { x: 0, z: 0, yaw: 0 };
 let machineSelected = false;
-const selectBox = new THREE.BoxHelper(machine, 0xffb020);
-{ const m = selectBox.material as THREE.LineBasicMaterial; m.depthTest = false; m.transparent = true; m.opacity = 0.95; selectBox.renderOrder = 30; }
-selectBox.visible = false; scene.add(selectBox);
 const selState = document.getElementById('selState'), selRotL = document.getElementById('selRotL') as HTMLButtonElement | null, selRotR = document.getElementById('selRotR') as HTMLButtonElement | null;
 const selDelete = document.getElementById('selDelete') as HTMLButtonElement | null, undoBtn = document.getElementById('undoBtn') as HTMLButtonElement | null, redoBtn = document.getElementById('redoBtn') as HTMLButtonElement | null;
 function refreshEditUi() {
-  selectBox.visible = machineSelected && labPlaced;
-  if (selectBox.visible) { machine.updateMatrixWorld(true); selectBox.update(); }
   canvas.dataset.machineSelected = String(machineSelected && labPlaced);
   canvas.dataset.rigX = rig.x.toFixed(3); canvas.dataset.rigZ = rig.z.toFixed(3); canvas.dataset.rigYaw = rig.yaw.toFixed(4);
   const live = machineSelected && labPlaced;

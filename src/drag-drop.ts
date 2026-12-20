@@ -9,13 +9,14 @@ export interface GripDragOptions {
   readonly drop: HTMLElement;
   /** Text shown on the ghost; return undefined to refuse picking this id up. */
   readonly label: (id: string) => string | undefined;
-  readonly onDrop: (id: string) => void;
+  /** Called with the drop position (client pixels) so the caller can place the item exactly there. */
+  readonly onDrop: (id: string, clientX: number, clientY: number) => void;
 }
 
 export function attachGripDrag(root: HTMLElement, o: GripDragOptions): void {
   root.addEventListener('pointerdown', (ev) => {
     const grip = (ev.target as HTMLElement).closest<HTMLElement>(o.grip);
-    if (!grip || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+    if (!grip || (ev.target as HTMLElement).closest('button') || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
     const id = grip.dataset[o.idKey] as string, text = o.label(id);
     if (text === undefined) return;
     ev.preventDefault();
@@ -34,7 +35,7 @@ export function attachGripDrag(root: HTMLElement, o: GripDragOptions): void {
         window.addEventListener('click', stop, { capture: true, once: true });
         setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 0);
       }
-      if (drops && inside(m.clientX, m.clientY)) o.onDrop(id);
+      if (drops && inside(m.clientX, m.clientY)) o.onDrop(id, m.clientX, m.clientY);
     };
     const up = (m: PointerEvent): void => end(m, true);
     const cancel = (m: PointerEvent): void => end(m, false);

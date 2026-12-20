@@ -20,6 +20,8 @@ export interface LabDockHooks {
   readonly place: () => void;
   /** Hide the Volta unit (power off, load disconnected) before it goes to the bin. */
   readonly remove: () => void;
+  /** Place or move the Volta unit to the spot under the pointer (client pixels). Returns true when it handled the drop. */
+  readonly dropAt?: (clientX: number, clientY: number) => boolean;
   readonly announce: (text: string) => void;
   readonly extras?: readonly ExtraItem[];
 }
@@ -37,6 +39,14 @@ const UNIT_ID = 'volta';
 const UNIT_NAME = 'Volta V-415 Power Unit';
 const GRIP_SVG = '<svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg>';
 
+
+// Small front-view drawings shown on the library cards (the "design structure" of each machine).
+const ART: Record<string, string> = {
+  volta: '<svg viewBox="0 0 96 64"><path class="a-line" d="M36 14v-6a12 12 0 0 1 24 0v6"/><rect class="a-body" x="8" y="14" width="80" height="38" rx="5"/><rect class="a-lcd" x="13" y="19" width="38" height="14" rx="2"/><path class="a-lcdline" d="M16 29h14M16 24h22"/><rect class="a-sw" x="58" y="19" width="12" height="8" rx="1.5"/><circle class="a-led" cx="76" cy="23" r="2"/><circle class="a-dial" cx="64" cy="39" r="6"/><path class="a-line" d="M64 39v-4"/><circle class="a-dial" cx="28" cy="42" r="5"/><circle class="a-red" cx="40" cy="46" r="3"/><circle class="a-blk" cx="50" cy="46" r="3"/><rect class="a-foot" x="12" y="52" width="10" height="3" rx="1"/><rect class="a-foot" x="74" y="52" width="10" height="3" rx="1"/></svg>',
+  meter: '<svg viewBox="0 0 96 64"><rect class="a-body" x="26" y="4" width="44" height="56" rx="6"/><rect class="a-lcd" x="31" y="9" width="34" height="14" rx="2"/><path class="a-lcdline" d="M35 17h18"/><circle class="a-dial" cx="48" cy="38" r="8"/><path class="a-line" d="M48 38l4-5"/><circle class="a-red" cx="38" cy="54" r="2.6"/><circle class="a-blk" cx="48" cy="54" r="2.6"/><circle class="a-blk" cx="58" cy="54" r="2.6"/></svg>',
+  loadbox: '<svg viewBox="0 0 96 64"><rect class="a-body" x="10" y="12" width="76" height="40" rx="5"/><path class="a-line" d="M20 32h10l3-9 6 18 6-18 6 18 6-18 3 9h12"/><circle class="a-red" cx="24" cy="46" r="3"/><circle class="a-blk" cx="72" cy="46" r="3"/></svg>',
+};
+
 export function initLabDock(hooks: LabDockHooks): LabDock | null {
   const el = <T extends HTMLElement>(id: string): T | null => document.getElementById(id) as T | null;
   const dock = el('labDock'), sceneWrap = el('sceneWrap'), binBtn = el<HTMLButtonElement>('binBtn'), binPanel = el('binPanel');
@@ -44,6 +54,9 @@ export function initLabDock(hooks: LabDockHooks): LabDock | null {
   const binCount = el('binCount'), binEmpty = el('binEmpty'), binItem = el('binItem'), restoreBtn = el<HTMLButtonElement>('binRestoreBtn'), deleteBtn = el<HTMLButtonElement>('binDeleteBtn');
   const msg = el('dockMsg'), libCard = el('dockLibrary'), extraHost = el('dockExtras'), benchHost = el('dockBenchExtras'), binExtraHost = el('binExtras');
   if (!dock || !sceneWrap || !binBtn || !binPanel || !placeBtn || !removeBtn || !inLabRow || !binCount || !binEmpty || !binItem || !restoreBtn || !deleteBtn || !msg || !libCard || !extraHost || !benchHost || !binExtraHost) return null;
+
+  const voltaArt = el('dockLibrary')?.querySelector<HTMLElement>('.lib-art'); if (voltaArt) voltaArt.innerHTML = ART.volta;
+  const binClose = el<HTMLButtonElement>('binCloseBtn');
 
   type ItemState = { placed: boolean; binned: boolean };
   const extras = hooks.extras ?? [];
@@ -57,8 +70,8 @@ export function initLabDock(hooks: LabDockHooks): LabDock | null {
   // Extra tray rows and bin rows are built once, then shown / hidden by paint().
   const rows = new Map<string, { lib: HTMLElement; inLab: HTMLElement; placeB: HTMLButtonElement; binRow: HTMLElement }>();
   for (const x of extras) {
-    const lib = document.createElement('div'); lib.className = 'dock-item'; lib.dataset.extra = x.id;
-    lib.innerHTML = `<span class="dock-grip dock-grip-in" data-item="${x.id}" title="Drag into the lab" aria-hidden="true">${GRIP_SVG}</span><span class="dock-name"><b></b><small></small></span>`;
+    const lib = document.createElement('div'); lib.className = 'dock-item lib-card dock-grip-in'; lib.dataset.extra = x.id; lib.dataset.item = x.id; lib.title = 'Drag into the lab';
+    lib.innerHTML = `<span class="lib-art" aria-hidden="true">${ART[x.id] ?? ''}</span><span class="dock-name"><b></b><small></small></span>`;
     (lib.querySelector('b') as HTMLElement).textContent = x.name; (lib.querySelector('small') as HTMLElement).textContent = x.hint;
     const placeB = document.createElement('button'); placeB.type = 'button'; placeB.className = 'dock-btn'; placeB.id = `dockPlace-${x.id}`; lib.appendChild(placeB);
     const inLab = document.createElement('div'); inLab.className = 'dock-item dock-inlab'; inLab.dataset.extra = x.id;
@@ -107,6 +120,13 @@ export function initLabDock(hooks: LabDockHooks): LabDock | null {
     s.placed = true; s.binned = false; paint();
     say(source === 'bin' ? `${nameOf(id)} restored to the lab.` : `${nameOf(id)} placed on the bench.`);
   }
+  /** A library card was dropped on the lab at (x, y): place it there, or move it there when it is already on the bench. */
+  function dropIn(id: string, x: number, y: number): void {
+    if (id !== UNIT_ID || !hooks.dropAt) { place(id, 'tray'); return; }
+    const was = st(UNIT_ID).placed;
+    if (!was) place(UNIT_ID, 'tray');
+    if (hooks.dropAt(x, y)) say(was ? `${UNIT_NAME} moved to where you dropped it.` : `${UNIT_NAME} placed where you dropped it.`);
+  }
   function remove(id: string): void {
     const s = st(id);
     if (!s.placed) return;
@@ -120,10 +140,14 @@ export function initLabDock(hooks: LabDockHooks): LabDock | null {
   restoreBtn.addEventListener('click', () => { place(UNIT_ID, 'bin'); if (binnedCount() === 0) setBinOpen(false); });
   deleteBtn.addEventListener('click', () => { st(UNIT_ID).binned = false; paint(); if (binnedCount() === 0) setBinOpen(false); say('Deleted from the bin. Drag a new unit from the tray whenever you need one.'); });
   binBtn.addEventListener('click', () => setBinOpen(binPanel.hidden !== false));
+  binClose?.addEventListener('click', () => { setBinOpen(false); binBtn.focus(); });
   dock.addEventListener('keydown', (e) => { if (e.key === 'Escape' && binPanel.hidden === false) { e.stopPropagation(); setBinOpen(false); binBtn.focus(); } });
+  // The panel never stays stuck open: a press anywhere outside it (the lab, the Control Room) or Escape closes it.
+  document.addEventListener('pointerdown', (e) => { if (binPanel.hidden === false && !dock.contains(e.target as Node)) setBinOpen(false); }, true);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && binPanel.hidden === false) setBinOpen(false); });
 
   // Drag a tray card's grip onto the lab to place; drag an "on the bench" chip onto the bin to remove.
-  attachGripDrag(dock, { grip: '.dock-grip-in', idKey: 'item', drop: sceneWrap, label: (id) => `${nameOf(id)}: drop in the lab`, onDrop: (id) => place(id, 'tray') });
+  attachGripDrag(document.body, { grip: '.dock-grip-in', idKey: 'item', drop: sceneWrap, label: (id) => `${nameOf(id)}: drop in the lab`, onDrop: (id, x, y) => dropIn(id, x, y) });
   attachGripDrag(dock, { grip: '.dock-grip-out', idKey: 'item', drop: binBtn, label: (id) => `${nameOf(id)}: drop on the bin`, onDrop: (id) => remove(id) });
 
   paint();

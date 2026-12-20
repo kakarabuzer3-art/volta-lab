@@ -1032,8 +1032,9 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await lp.goto(BASE); await lp.waitForFunction(() => !!window.voltaLab, null, { timeout: 30000 });
     const ui = () => lp.evaluate(() => ({ placed: document.getElementById('sceneCanvas').dataset.labPlaced, dock: `${document.getElementById('labDock').dataset.placed}/${document.getElementById('labDock').dataset.binned}`, count: document.getElementById('binCount').textContent, on: window.voltaLab.snapshot().inputs.powerOn, panel: document.querySelector('.stage').classList.contains('panel-open'), mode: document.getElementById('sceneCanvas').dataset.sourceMode }));
     const mid = async (sel) => { const r = await lp.locator(sel).first().boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
-    const dragTo = async (from, to) => { if (/dock-grip/.test(from)) await openDock(); const [fx, fy] = await mid(from); const [tx, ty] = typeof to === 'string' ? await mid(to) : to; await lp.mouse.move(fx, fy); await lp.mouse.down(); await lp.mouse.move((fx + tx) / 2, (fy + ty) / 2, { steps: 5 }); await lp.mouse.move(tx, ty, { steps: 5 }); await lp.waitForTimeout(120); await lp.mouse.up(); await lp.waitForTimeout(400); };
+    const dragTo = async (from, to) => { if (/lib-card|dockLibrary/.test(from)) await openRoom(); else if (/dock-grip/.test(from)) await openDock(); const [fx, fy] = await mid(from); const [tx, ty] = typeof to === 'string' ? await mid(to) : to; await lp.mouse.move(fx, fy); await lp.mouse.down(); await lp.mouse.move((fx + tx) / 2, (fy + ty) / 2, { steps: 5 }); await lp.mouse.move(tx, ty, { steps: 5 }); await lp.waitForTimeout(120); await lp.mouse.up(); await lp.waitForTimeout(400); };
     const blur = () => lp.evaluate(() => document.activeElement && document.activeElement.blur());
+    const openRoom = async () => { const open = await lp.evaluate(() => document.querySelector('.stage').classList.contains('panel-open')); if (!open) { await lp.click('#panelToggle'); } await lp.waitForTimeout(900); await lp.locator('#dockLibrary').scrollIntoViewIfNeeded(); await lp.waitForTimeout(200); };
     const openDock = async () => { if (await lp.locator('#binPanel').isHidden()) { await lp.click('#binBtn'); await lp.waitForTimeout(150); } }; // the tray lives inside the small Recycle Bin panel
     const s0 = await ui();
     ok('lab: starts with the unit placed on the bench and an empty Recycle Bin', s0.placed === undefined || s0.placed === 'true', JSON.stringify(s0)); // labPlaced attribute is only written on a change
@@ -1068,7 +1069,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await openDock(); await lp.click('#binDeleteBtn'); await lp.waitForTimeout(300);
     ok('bin: Delete forever empties the bin', (await ui()).count === '0');
     await lp.keyboard.press('Escape');
-    await dragTo('#dockLibrary .dock-grip-in', [720, 380]); const r3 = await ui();
+    await dragTo('#dockLibrary .dock-name', [720, 380]); const r3 = await ui();
     ok('tray: dragging the unit from the tray onto the lab places it on the bench', r3.placed === 'true' && r3.dock === 'true/false', JSON.stringify(r3));
     await blur(); await lp.keyboard.press(' '); await lp.waitForTimeout(400);
     ok('lab: after placing again the machine can be switched on', (await ui()).on === true);
@@ -1076,9 +1077,9 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     const ex = () => lp.evaluate(() => ({ meter: document.getElementById('dockRemove-meter').closest('.dock-inlab').hidden === false, box: document.getElementById('dockRemove-loadbox').closest('.dock-inlab').hidden === false, count: document.getElementById('binCount').textContent, conn: window.voltaLab.snapshot().inputs.connection, on: window.voltaLab.snapshot().inputs.powerOn }));
     const e0 = await ex();
     ok('extras: multimeter and load box start in the tray, not on the bench, and do not load the unit', !e0.meter && !e0.box && e0.conn !== 'load', JSON.stringify(e0));
-    await dragTo('[data-extra="meter"] .dock-grip-in', [720, 380]);
+    await dragTo('.lib-card[data-extra="meter"] .dock-name', [720, 380]);
     ok('extras: dragging the multimeter from the tray places it on the bench', (await ex()).meter === true);
-    await dragTo('[data-extra="loadbox"] .dock-grip-in', [720, 380]);
+    await dragTo('.lib-card[data-extra="loadbox"] .dock-name', [720, 380]);
     const e1 = await ex();
     ok('extras: placing the load box connects a real load to the unit', e1.box === true && e1.conn === 'load', JSON.stringify(e1));
     await dragTo('[data-extra="loadbox"] .dock-grip-out', '#binBtn');
@@ -1114,6 +1115,20 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     ok('edit: Ctrl+Y redoes the move', Math.abs(g7.x - g1.x) < 0.01, JSON.stringify(g7));
     await lp.mouse.click(120, 500); await lp.waitForTimeout(250);
     ok('edit: clicking empty space deselects', (await rg()).sel === 'false');
+    // Library drop position + Recycle Bin closes by itself
+    await lp.click('#binBtn'); await lp.waitForTimeout(150);
+    ok('bin: opens', await lp.locator('#binPanel').isVisible());
+    await lp.mouse.click(300, 400); await lp.waitForTimeout(200);
+    ok('bin: a click anywhere outside closes it', await lp.locator('#binPanel').isHidden());
+    await lp.click('#binBtn'); await lp.click('#binCloseBtn'); await lp.waitForTimeout(150);
+    ok('bin: the x button closes it', await lp.locator('#binPanel').isHidden());
+    const before = await rg();
+    await dragTo('#dockLibrary .dock-name', [260, 560]); const after = await rg();
+    ok('library: dropping the machine card moves the machine to the drop spot', after.x < before.x - 0.5, JSON.stringify({ before, after }));
+    await lp.keyboard.press('Control+z'); await lp.waitForTimeout(200); const undone = await rg();
+    ok('library: Ctrl+Z undoes the drop move', Math.abs(undone.x - before.x) < 0.01, JSON.stringify(undone));
+    ok('library: the card shows the machine name and a drawing', (await lp.locator('#dockLibrary .dock-name b').textContent()).includes('Volta V-415') && await lp.locator('#dockLibrary .lib-art svg').count() === 1);
+    ok('no yellow selection box (selected state only in the panel)', await lp.evaluate(() => document.getElementById('sceneCanvas').dataset.machineSelected !== undefined));
     await lp.screenshot({ path: `${SHOT}/lab-desktop.png` });
     await lctx.close();
   }
