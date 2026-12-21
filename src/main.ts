@@ -995,7 +995,7 @@ canvas.addEventListener('pointerdown', (event) => {
   }
 }, { capture: true });
 canvas.addEventListener('pointermove', (event) => {
-  if (!labPlaced) { canvas.style.cursor = 'grab'; return; }
+  if (!labPlaced) { canvas.style.cursor = 'default'; return; }
   if (activeTip >= 0) {
     if (!tipDragging && Math.hypot(event.clientX - downX, event.clientY - downY) > dragThreshold) { tipDragging = true; tipsAtRest = false; }
     if (tipDragging) {
@@ -1020,8 +1020,8 @@ canvas.addEventListener('pointermove', (event) => {
   }
   setMouse(event);
   hoverTip = event.pointerType === 'mouse' || event.pointerType === 'pen' ? pickTip() : -1;
-  const hits = hoverTip >= 0 || raycaster.intersectObjects([powerButtonGroup, dialGroup, modeGroup], true).length;
-  canvas.style.cursor = hits ? 'pointer' : 'grab';
+  const controlHit = raycaster.intersectObjects([powerButtonGroup, dialGroup, modeGroup], true).length > 0;
+  canvas.style.cursor = hoverTip >= 0 ? 'grab' : controlHit ? 'pointer' : 'default'; // hand on the cable ends, finger on switches
 });
 function endPointer(event?: PointerEvent) {
   if (event && canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
@@ -1030,11 +1030,11 @@ function endPointer(event?: PointerEvent) {
   activeTip = -1; tipDragging = false;
   activeDial = false;
   pointerLock = false; applyCameraControls(); // only lifts the temporary lock; the selected camera mode is untouched
-  canvas.style.cursor = 'grab';
+  canvas.style.cursor = 'default';
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
-canvas.addEventListener('pointerleave', () => { hoverTip = -1; if (activeTip < 0 && !activeDial) canvas.style.cursor = 'grab'; });
+canvas.addEventListener('pointerleave', () => { hoverTip = -1; if (activeTip < 0 && !activeDial) canvas.style.cursor = 'default'; });
 canvas.addEventListener('lostpointercapture', () => { if (activeTip >= 0 || activeDial) endPointer(); });
 
 // Camera-mode button: FREE → LOCKED → ZOOM ONLY → ROTATE ONLY → FREE.
@@ -1166,8 +1166,6 @@ const labDock = initLabDock({
     return true;
   },
   extras: [
-    { id: 'meter', name: 'Digital Multimeter', hint: 'Reads the unit output: V, A, W', place: () => { meterPlaced = true; labProps.meter.visible = true; paintMeter(true); }, remove: () => { meterPlaced = false; labProps.meter.visible = false; } },
-    { id: 'loadbox', name: 'Load box 100 Ω', hint: 'Resistive load, illustrative', place: () => { loadBoxPlaced = true; labProps.loadBox.visible = true; syncLoadBox(); }, remove: () => { loadBoxPlaced = false; labProps.loadBox.visible = false; syncLoadBox(); } },
   ],
 });
 $('resetCameraBtn').addEventListener('click', () => { resetCamera(); announce('Camera view reset.'); });
@@ -1254,9 +1252,8 @@ selDelete?.addEventListener('click', deleteSelected);
 undoBtn?.addEventListener('click', undo);
 redoBtn?.addEventListener('click', redo);
 // Pointer: press on the machine body selects it and, once the pointer has moved, drags it across the bench. A press on empty space deselects (unless it was an orbit drag).
-const benchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GROUND_TOP_Y); // re-levelled to the grabbed point's height on every press, so the ray always meets it
-const bodyHitPoint = new THREE.Vector3();
-let bodyDrag: { id: number; downX: number; downY: number; offX: number; offZ: number; moved: boolean; fromX: number; fromZ: number } | null = null;
+let bodyDrag: { id: number; downX: number; downY: number; k: number; moved: boolean; fromX: number; fromZ: number } | null = null;
+const dragRight = new THREE.Vector3(), dragForward = new THREE.Vector3();
 let emptyDown: { x: number; y: number } | null = null;
 function pickBody(): THREE.Intersection | undefined {
   raycaster.setFromCamera(mouse, camera);
@@ -1267,33 +1264,36 @@ canvas.addEventListener('pointerdown', (event) => {
   setMouse(event);
   const grabbed = labPlaced ? pickBody() : undefined;
   if (grabbed) {
-    benchPlane.constant = -grabbed.point.y; // horizontal plane through the point under the pointer
-    raycaster.setFromCamera(mouse, camera);
-    const hit = raycaster.ray.intersectPlane(benchPlane, bodyHitPoint);
-    bodyDrag = { id: event.pointerId, downX: event.clientX, downY: event.clientY, offX: hit ? machine.position.x - bodyHitPoint.x : 0, offZ: hit ? machine.position.z - bodyHitPoint.z : 0, moved: false, fromX: rig.x, fromZ: rig.z };
+    // Steady 1:1 drag: world units per screen pixel at the machine's distance, so the machine follows the pointer
+    // at the same speed from any camera angle (a ray-plane hit explodes when the camera is nearly level with the grab point).
+    const k = (2 * camera.position.distanceTo(machine.position) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, canvas.clientHeight);
+    bodyDrag = { id: event.pointerId, downX: event.clientX, downY: event.clientY, k, moved: false, fromX: rig.x, fromZ: rig.z };
     setSelected(true);
     lockPointer(event); // the camera must not orbit while the machine is being held
-    canvas.style.cursor = 'move';
+    canvas.style.cursor = 'grabbing';
   } else emptyDown = { x: event.clientX, y: event.clientY };
 }, { capture: true });
 canvas.addEventListener('pointermove', (event) => {
   if (bodyDrag && event.pointerId === bodyDrag.id) {
     if (!bodyDrag.moved && Math.hypot(event.clientX - bodyDrag.downX, event.clientY - bodyDrag.downY) > (event.pointerType === 'mouse' ? 5 : 9)) bodyDrag.moved = true;
     if (bodyDrag.moved) {
-      setMouse(event); raycaster.setFromCamera(mouse, camera);
-      if (raycaster.ray.intersectPlane(benchPlane, bodyHitPoint)) moveRigTo(THREE.MathUtils.clamp(bodyHitPoint.x + bodyDrag.offX, -MOVE_X, MOVE_X), THREE.MathUtils.clamp(bodyHitPoint.z + bodyDrag.offZ, MOVE_Z_MIN, MOVE_Z_MAX));
-      canvas.style.cursor = 'move';
+      camera.updateMatrixWorld();
+      dragRight.setFromMatrixColumn(camera.matrixWorld, 0); dragRight.y = 0; dragRight.normalize();
+      camera.getWorldDirection(dragForward); dragForward.y = 0; dragForward.normalize();
+      const dx = (event.clientX - bodyDrag.downX) * bodyDrag.k, dy = (event.clientY - bodyDrag.downY) * bodyDrag.k;
+      moveRigTo(THREE.MathUtils.clamp(bodyDrag.fromX + dragRight.x * dx - dragForward.x * dy, -MOVE_X, MOVE_X), THREE.MathUtils.clamp(bodyDrag.fromZ + dragRight.z * dx - dragForward.z * dy, MOVE_Z_MIN, MOVE_Z_MAX));
+      canvas.style.cursor = 'grabbing';
     }
     return;
   }
   if (labPlaced && activeTip < 0 && !activeDial && event.pointerType === 'mouse') {
     setMouse(event);
-    if (hoverTip < 0 && !raycaster.intersectObjects([powerButtonGroup, dialGroup, modeGroup], true).length && pickBody()) canvas.style.cursor = 'move';
+    if (hoverTip < 0 && !raycaster.intersectObjects([powerButtonGroup, dialGroup, modeGroup], true).length && pickBody()) canvas.style.cursor = 'grab'; // the hand: this can be picked up and moved
   }
 });
 function finishBodyPointer(event: PointerEvent) {
   if (bodyDrag && event.pointerId === bodyDrag.id) {
-    const d = bodyDrag; bodyDrag = null;
+    const d = bodyDrag; bodyDrag = null; canvas.style.cursor = 'grab'; // still the hand: the pointer is on the machine it just moved
     if (d.moved && event.type === 'pointerup' && (d.fromX !== rig.x || d.fromZ !== rig.z)) { history.push({ kind: 'move', from: { x: d.fromX, z: d.fromZ }, to: { x: rig.x, z: rig.z } }); refreshEditUi(); announce('Machine moved. Ctrl+Z undoes it.'); }
     else if (d.moved && event.type === 'pointercancel') moveRigTo(d.fromX, d.fromZ);
   } else if (emptyDown && event.type === 'pointerup' && Math.hypot(event.clientX - emptyDown.x, event.clientY - emptyDown.y) < 5) setSelected(false);

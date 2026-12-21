@@ -1073,25 +1073,8 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     ok('tray: dragging the unit from the tray onto the lab places it on the bench', r3.placed === 'true' && r3.dock === 'true/false', JSON.stringify(r3));
     await blur(); await lp.keyboard.press(' '); await lp.waitForTimeout(400);
     ok('lab: after placing again the machine can be switched on', (await ui()).on === true);
-    // Extra equipment: multimeter and 100 ohm load box start in the tray, drag onto the bench, and use the real engine numbers
-    const ex = () => lp.evaluate(() => ({ meter: document.getElementById('dockRemove-meter').closest('.dock-inlab').hidden === false, box: document.getElementById('dockRemove-loadbox').closest('.dock-inlab').hidden === false, count: document.getElementById('binCount').textContent, conn: window.voltaLab.snapshot().inputs.connection, on: window.voltaLab.snapshot().inputs.powerOn }));
-    const e0 = await ex();
-    ok('extras: multimeter and load box start in the tray, not on the bench, and do not load the unit', !e0.meter && !e0.box && e0.conn !== 'load', JSON.stringify(e0));
-    await dragTo('.lib-card[data-extra="meter"] .dock-name', [720, 380]);
-    ok('extras: dragging the multimeter from the tray places it on the bench', (await ex()).meter === true);
-    await dragTo('.lib-card[data-extra="loadbox"] .dock-name', [720, 380]);
-    const e1 = await ex();
-    ok('extras: placing the load box connects a real load to the unit', e1.box === true && e1.conn === 'load', JSON.stringify(e1));
-    await dragTo('[data-extra="loadbox"] .dock-grip-out', '#binBtn');
-    const e2 = await ex();
-    ok('extras: dragging the load box to the bin disconnects the load and counts 1 item', e2.box === false && e2.conn !== 'load' && e2.count === '1', JSON.stringify(e2));
-    await openDock(); await lp.click('#binRestore-loadbox'); await lp.waitForTimeout(300);
-    ok('extras: restoring the load box from the bin reconnects the load', (await ex()).conn === 'load');
-    await openDock(); await lp.click('#dockRemove-meter'); await lp.click('#dockRemove-loadbox'); await lp.waitForTimeout(300);
-    const e3 = await ex();
-    ok('extras: Remove buttons (keyboard path) bin both, count is 2', e3.count === '2' && !e3.meter && !e3.box, JSON.stringify(e3));
-    await openDock(); await lp.click('#binDelete-meter'); await lp.click('#binDelete-loadbox'); await lp.waitForTimeout(300);
-    ok('extras: Delete forever empties the bin', (await ex()).count === '0');
+    // The Control Room library lists only the Volta unit (multimeter and load box were removed on request)
+    ok('library: only the Volta machine card is listed', await lp.locator('.lib-card').count() === 1 && await lp.locator('[data-extra]').count() === 0);
     await lp.keyboard.press('Escape');
     // Machine editing: select, drag, rotate (R), Delete, Ctrl+Z / Ctrl+Y
     const rg = () => lp.evaluate(() => { const d = document.getElementById('sceneCanvas').dataset; return { sel: d.machineSelected, x: Number(d.rigX), z: Number(d.rigZ), yaw: Number(d.rigYaw), placed: d.labPlaced }; });
@@ -1101,6 +1084,8 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await lp.mouse.move(470, 300); await lp.mouse.down(); await lp.mouse.move(540, 300, { steps: 4 }); await lp.mouse.move(640, 300, { steps: 6 }); await lp.mouse.up(); await lp.waitForTimeout(300);
     const g1 = await rg();
     ok('edit: dragging the machine body moves it along the bench', g1.x > 0.3, JSON.stringify(g1));
+    ok('edit: the drag speed is steady (180 px of pointer travel moves the machine less than 3 world units)', Math.abs(g1.x) < 3, JSON.stringify(g1));
+    ok('edit: the cursor is a hand (grab) over the machine', await lp.evaluate(() => document.getElementById('sceneCanvas').style.cursor === 'grab' || document.getElementById('sceneCanvas').style.cursor === 'grabbing'));
     await lp.keyboard.press('r'); await lp.waitForTimeout(200); const g2 = await rg();
     ok('edit: R rotates the machine by 15 degrees', Math.abs(g2.yaw - 0.2618) < 0.01, JSON.stringify(g2));
     await lp.keyboard.press('Delete'); await lp.waitForTimeout(300); const g3 = await rg(); const c3 = await ui();
