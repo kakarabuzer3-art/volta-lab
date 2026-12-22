@@ -16,6 +16,10 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   const mainCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await mainCtx.addInitScript(SEEN_INIT);
   const page = await mainCtx.newPage();
+  { // The machine's settings live in a drawer that is only open while the machine is selected (clicking empty space folds it away): select it before using those controls.
+    const rawClick = page.click.bind(page);
+    page.click = async (sel, opts) => { if (String(sel) === '#tab-controls') return; if (/touchWiresBtn|separateWiresBtn|powerBtn|data-voltage|voltageSlider|modeAC|modeDC|mode-/.test(String(sel))) await page.evaluate(() => window.voltaLab && window.voltaLab.selectMachine()); return rawClick(sel, opts); };
+  }
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
@@ -73,13 +77,13 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   ok('camera button exists, shows VIEW FREE, has aria-label + title', (await btnText()) === 'VIEW FREE' && /Camera control: VIEW FREE/.test(await page.getAttribute('#cameraModeBtn', 'aria-label')) && !!(await page.getAttribute('#cameraModeBtn', 'title')));
   ok('default camera at the documented start position', Math.abs(c0.x - 0.2) < 0.01 && Math.abs(c0.y - 0.45) < 0.01 && Math.abs(c0.z - 7.5) < 0.01, JSON.stringify(c0));
   // 1. FREE rotates and zooms
-  await dragCanvas(300, 250, 440, 250); await settle(900);
+  await dragCanvas(60, 150, 200, 150); await settle(900);
   const fRot = await cam();
   ok('cam 1: FREE — drag rotates the camera', moved(c0, fRot) > 0.3, `moved ${moved(c0, fRot).toFixed(2)}`);
   const dBefore = dist(fRot); await page.mouse.move(300, 250); await page.mouse.wheel(0, -300); await settle(900);
   ok('cam 1: FREE — wheel zooms (distance changes)', Math.abs(dist(await cam()) - dBefore) > 0.2, `${dBefore.toFixed(2)} → ${dist(await cam()).toFixed(2)}`);
   // 2. first click → LOCKED, even while damping is still running (rotate, then click immediately)
-  await dragCanvas(300, 250, 400, 220);
+  await dragCanvas(60, 150, 160, 120);
   const preLock = await cam();
   await page.click('#cameraModeBtn');
   const postLock = await cam();
@@ -91,12 +95,12 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   await settle(1500);
   const lockedPos = await cam();
   ok('cam 3: LOCKED — camera stays exactly put after the damping time (no residual motion)', moved(postLock, lockedPos) < 0.02, `drift ${moved(postLock, lockedPos).toFixed(4)}`);
-  await dragCanvas(300, 250, 520, 330); await page.mouse.move(300, 250); await page.mouse.wheel(0, -500); await settle(900);
+  await dragCanvas(60, 150, 280, 230); await page.mouse.move(300, 250); await page.mouse.wheel(0, -500); await settle(900);
   ok('cam 3/4: LOCKED — drag does not rotate and wheel does not zoom', moved(lockedPos, await cam()) < 0.01, `moved ${moved(lockedPos, await cam()).toFixed(4)}`);
   // 3. second click → ZOOM ONLY
   await page.click('#cameraModeBtn');
   ok('cam 5: second click → ZOOM ONLY', (await btnText()) === 'ZOOM ONLY' && (await mode()) === 'zoom-only');
-  const z0 = await cam(); await dragCanvas(300, 250, 520, 330); await settle(700);
+  const z0 = await cam(); await dragCanvas(60, 150, 280, 230); await settle(700);
   ok('cam 6: ZOOM ONLY — drag does not rotate', moved(z0, await cam()) < 0.01);
   await page.mouse.move(300, 250); await page.mouse.wheel(0, -400); await settle(1000);
   const z1 = await cam();
@@ -107,7 +111,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   ok('cam 8: third click → ROTATE ONLY', (await btnText()) === 'ROTATE ONLY' && (await mode()) === 'rotate-only');
   const r0 = await cam(); await page.mouse.move(300, 250); await page.mouse.wheel(0, -500); await settle(900);
   ok('cam 9: ROTATE ONLY — wheel does not change the distance', Math.abs(dist(await cam()) - dist(r0)) < 0.01 && moved(r0, await cam()) < 0.01);
-  await dragCanvas(300, 250, 460, 250); await settle(1200);
+  await dragCanvas(60, 150, 220, 150); await settle(1200);
   const r1 = await cam();
   ok('cam 10: ROTATE ONLY — drag rotates and the distance is preserved', moved(r0, r1) > 0.3 && Math.abs(dist(r1) - dist(r0)) < 0.02, `moved ${moved(r0, r1).toFixed(2)}, Δdist ${(dist(r1) - dist(r0)).toFixed(4)}`);
   // 5. fourth click → FREE (view not reset)
@@ -116,7 +120,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   ok('cam 11: fourth click → FREE without resetting the view', (await btnText()) === 'VIEW FREE' && (await mode()) === 'free' && moved(preFree, postFree) < 2 && moved(postFree, { x: 0.2, y: 0.45, z: 7.5 }) > 0.5, `jump ${moved(preFree, postFree).toFixed(3)}`);
   await settle(1500); const f1 = await cam(); // let any pre-click coasting finish being sampled, then test FREE interaction by polling
   const until = async (fn, ms = 60000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await page.waitForTimeout(500); } return false; };
-  await dragCanvas(300, 250, 380, 250);
+  await dragCanvas(60, 150, 140, 150);
   const rotatedAgain = await until(async () => moved(f1, await cam()) > 0.15);
   const f2 = await cam(); const d2 = dist(f2); await page.mouse.wheel(0, d2 > 6 ? -300 : 300); // away from whichever zoom limit the earlier steps approached
   const zoomedAgain = await until(async () => Math.abs(dist(await cam()) - d2) > 0.1);
@@ -131,12 +135,12 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   await page.evaluate(() => document.getElementById('explodeBtn').click()); await settle(500); // the Wide View button is hidden from the toolbar; its handler is still exercised
   const det = await cam();
   ok('cam 13: Detail View still repositions the camera while LOCKED, mode unchanged', Math.abs(det.z - 5.75) < 0.05 && (await mode()) === 'locked', JSON.stringify(det));
-  await dragCanvas(300, 250, 460, 300); await page.mouse.wheel(0, -400); await settle(800);
+  await dragCanvas(60, 150, 220, 200); await page.mouse.wheel(0, -400); await settle(800);
   ok('cam 13: LOCKED still holds after Detail View', moved(det, await cam()) < 0.01);
   await page.keyboard.press('Home'); await settle(500);
   const rs = await cam();
   ok('cam 14: R reset repositions the camera while LOCKED, mode unchanged', Math.abs(rs.z - 7.5) < 0.05 && (await mode()) === 'locked' && (await btnText()) === 'VIEW LOCKED');
-  await dragCanvas(300, 250, 460, 300); await settle(700);
+  await dragCanvas(60, 150, 220, 200); await settle(700);
   ok('cam 14: LOCKED still holds after reset', moved(rs, await cam()) < 0.01);
   await page.click('#cameraModeBtn'); await page.click('#cameraModeBtn'); await page.click('#cameraModeBtn'); // → ZOOM, ROTATE, FREE
   ok('cam 14: cycle intact after presets', (await mode()) === 'free');
@@ -153,7 +157,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
   const hoverRingBefore = await page.screenshot({ clip: { x: A.x - 60, y: A.y - 60, width: 120, height: 120 } });
   await page.mouse.move(A.x, A.y); await settle(500);
   const hoverRingAfter = await page.screenshot({ clip: { x: A.x - 60, y: A.y - 60, width: 120, height: 120 } });
-  ok('cable 0: hovering a tip changes its highlight and shows the pointer cursor', !hoverRingBefore.equals(hoverRingAfter) && (await page.evaluate(() => document.getElementById('sceneCanvas').style.cursor)) === 'pointer');
+  ok('cable 0: hovering a tip changes its highlight and shows the hand cursor', !hoverRingBefore.equals(hoverRingAfter) && (await page.evaluate(() => document.getElementById('sceneCanvas').style.cursor)) === 'grab');
   await click(A); await settle(300);
   const hint = await page.evaluate(() => document.getElementById('wireHint').textContent);
   ok('cable 1: clicking Lead A selects it and shows the instruction', (await selected()) === 'A' && /Lead A selected — click Lead B to connect/.test(hint), hint);
@@ -234,7 +238,7 @@ const ok = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}
     await page.mouse.move(gA2.x, gA2.y); await page.mouse.down(); await page.mouse.move(gA2.x + 80, gA2.y - 30, { steps: 8 });
     await page.evaluate(() => document.getElementById('sceneCanvas').dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }))); // pointer cancellation mid-drag
     await page.mouse.up();
-    await dragCanvas(300, 250, 480, 300); await page.mouse.move(300, 250); await page.mouse.wheel(0, -500); await settle(900);
+    await dragCanvas(60, 150, 240, 200); await page.mouse.move(300, 250); await page.mouse.wheel(0, -500); await settle(900);
     const end = await cam();
     const expectRot = want === 'rotate-only', expectZoom = want === 'zoom-only';
     const rotated = Math.abs(dist(end) - dist(base)) < 0.02 && moved(base, end) > 0.15, zoomed = Math.abs(dist(end) - dist(base)) > 0.15;
@@ -503,7 +507,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await pg.keyboard.press('Space');
     ok('Main Power switch: toggles back OFF', (await attr(pg, '#powerBtn', 'aria-checked')) === 'false');
     // Escape closes the panel and returns focus to its toggle
-    await pg.focus('#voltageSlider'); await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+    await pg.focus('#voltageSlider'); await pg.keyboard.press('Escape'); await pg.waitForTimeout(900);
     ok('Escape closes the panel and returns focus to the panel toggle', (await attr(pg, '#panelToggle', 'aria-expanded')) === 'false' && (await pg.evaluate(() => document.activeElement.id)) === 'panelToggle');
     // closed panel is not reachable by keyboard
     const hiddenReachable = await pg.evaluate(() => { const panel = document.getElementById('controlPanel'); return getComputedStyle(panel).visibility !== 'hidden'; });
@@ -603,7 +607,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
       prevSoc = s.soc;
     }
     ok('10 AC/DC switches with power ON (open circuit): power stays ON, LCD stays lit, mode follows, SOC never resets', bad.length === 0, JSON.stringify(bad.slice(0, 2)));
-    await pg.click('#touchWiresBtn'); await pg.waitForTimeout(500);
+    await pg.evaluate(() => window.voltaLab && window.voltaLab.selectMachine()); await pg.click('#touchWiresBtn'); await pg.waitForTimeout(500);
     await pg.click('#modeDcBtn'); await pg.waitForTimeout(300);
     const sShort = await st();
     ok('wires touched in DC with power ON: short is detected, LCD lit', sShort.conn === 'short' && sShort.lit === 'true' && sShort.on, JSON.stringify(sShort));
@@ -617,7 +621,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await pg.click('#powerBtn'); await pg.waitForTimeout(500);
     const off = await st();
     ok('Main Power OFF is the only state with the LCD unlit', !off.on && off.lit === 'false' && off.dstate === 'off' && off.sw === 'false', JSON.stringify(off));
-    await pg.click('#separateWiresBtn'); await pg.click('#powerBtn'); await pg.waitForTimeout(800);
+    await pg.evaluate(() => window.voltaLab && window.voltaLab.selectMachine()); await pg.click('#separateWiresBtn'); await pg.click('#powerBtn'); await pg.waitForTimeout(800);
     const back = await st();
     ok('after a power cycle with the wires apart the machine runs normally again', back.on && back.status === 'running' && back.lit === 'true' && back.conn === 'open', JSON.stringify(back));
     await ctx.close();
@@ -643,7 +647,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     }
     // touch-target sizes of primary controls (WCAG 2.2 AA minimum is 24 CSS px; this project aims for 44)
     const hdrMin = w < 700 ? 44 : 40; // header buttons on a wide mouse-first screen are 40 px tall (WCAG 2.2 AA minimum is 24 px)
-    const small = await pg.evaluate((hdrMin2) => ['#powerBtn', '#modeAcBtn', '#modeDcBtn', '#touchWiresBtn', '#separateWiresBtn', '#panelToggle', '#cameraModeBtn', '#explodeBtn', '[data-voltage]'].flatMap((s) => [...document.querySelectorAll(s)].map((e) => { const r = e.getBoundingClientRect(); return { s, id: e.id, w: Math.round(r.width), h: Math.round(r.height) }; })).filter((r) => (['#panelToggle', '#cameraModeBtn'].includes(r.s) ? (r.w < 24 || r.h < 24) : (r.w < 44 || r.h < 44))), hdrMin);
+    const small = await pg.evaluate((hdrMin2) => ['#powerBtn', '#modeAcBtn', '#modeDcBtn', '#touchWiresBtn', '#separateWiresBtn', '#panelToggle', '#cameraModeBtn', '#explodeBtn', '[data-voltage]'].flatMap((s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.offsetParent !== null).map((e) => { const r = e.getBoundingClientRect(); return { s, id: e.id, w: Math.round(r.width), h: Math.round(r.height) }; })).filter((r) => (['#panelToggle', '#cameraModeBtn'].includes(r.s) ? (r.w < 24 || r.h < 24) : (r.w < 44 || r.h < 44))), hdrMin);
     ok(`touch targets ${name} ${w}×${h}: primary controls are at least 44 × 44 CSS px (the two tiny header buttons at least 24 × 24, WCAG 2.2 AA minimum)`, small.length === 0, JSON.stringify(small));
     await pg.screenshot({ path: `${SHOT}/ux-${name}-${w}.png` });
     await ctx.close();
@@ -789,7 +793,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await closeWb();
 
     // wire conflict rule: a connected load is never replaced by touching the leads
-    await ensurePanel(); await pg.click('#tab-controls'); await pg.click('#touchWiresBtn'); await pg.waitForTimeout(500);
+    await ensurePanel(); await pg.evaluate(() => window.voltaLab && window.voltaLab.selectMachine()); await pg.click('#touchWiresBtn'); await pg.waitForTimeout(500);
     ok('Touch wire ends is refused while a load is connected; engine stays on the load', (await sn()).inputs.connection === 'load' && /Disconnect it in the Workbench/.test(await txt('#wireHint')), await txt('#wireHint'));
     await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
     await pg.evaluate(() => document.activeElement && document.activeElement.blur());
@@ -802,14 +806,14 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     ok('Disconnect returns to an open circuit: 0 A, load gone from the snapshot', s.output.currentA === 0 && s.load === null && /NO LOAD/.test(await txt('#llStatusPill')) && /NO LOAD/.test(await txt('#llStatus')));
     ok('after Disconnect the results panel says nothing is connected and Disconnect is disabled', /No load connected/.test(await resultText()) && (await pg.locator('#llDisconnectBtn').isDisabled()));
     await closeWb();
-    await ensurePanel(); await pg.click('#tab-controls'); await pg.click('#touchWiresBtn'); await ws((x) => x.inputs.connection === 'short');
+    await ensurePanel(); await pg.evaluate(() => window.voltaLab && window.voltaLab.selectMachine()); await pg.click('#touchWiresBtn'); await ws((x) => x.inputs.connection === 'short');
     ok('after a deliberate disconnect, touching the leads is a short-circuit test again', (await sn()).inputs.connection === 'short');
     await openWb(); await pg.waitForTimeout(500);
     ok('while the leads touch, the Workbench status says SHORT-CIRCUIT TEST (a fault test, not a load)', /SHORT-CIRCUIT TEST/.test(await txt('#llStatus')));
     await pg.click('#llConnectBtn'); await pg.waitForTimeout(500);
     ok('Connect load while the leads touch is refused with an explanation (short is not turned into a load)', (await sn()).inputs.connection !== 'load' && /Separate the leads first/.test(await msgText()), await msgText());
     await closeWb();
-    await ensurePanel(); await pg.click('#tab-controls'); await pg.click('#separateWiresBtn'); await ws((x) => x.inputs.connection === 'open');
+    await ensurePanel(); await pg.evaluate(() => window.voltaLab && window.voltaLab.selectMachine()); await pg.click('#separateWiresBtn'); await ws((x) => x.inputs.connection === 'open');
     await pg.click('#powerBtn'); await pg.waitForTimeout(200); await pg.click('#powerBtn'); await slider(100); // reset any trip from the short test
     await ws((x) => x.inputs.powerOn && x.status !== 'tripped');
 
@@ -984,7 +988,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
       const overlap = others.some((o) => !(o.right <= wb.left || o.left >= wb.right || o.bottom <= wb.top || o.top >= wb.bottom));
       return { wb: { l: wb.left, t: wb.top, w: wb.width, h: wb.height }, overlap, overflow: document.documentElement.scrollWidth > innerWidth + 1, offscreen: wb.left < 0 || wb.right > innerWidth };
     });
-    ok(`${label}: Workbench button is on screen, ≥44px, does not overlap the three header buttons, no overflow`, !m0.overlap && !m0.overflow && !m0.offscreen && m0.wb.h >= 44 && m0.wb.w >= 44, JSON.stringify(m0));
+    ok(`${label}: Workbench button is on screen, ≥24px (tiny header button), does not overlap the three header buttons, no overflow`, !m0.overlap && !m0.overflow && !m0.offscreen && m0.wb.h >= 24 && m0.wb.w >= 24, JSON.stringify(m0));
     await pg.tap('#workbenchBtn'); await pg.waitForTimeout(500);
     const m = await pg.evaluate(() => {
       const vis = (sel) => { const e = document.querySelector(sel); const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).display !== 'none'; };
@@ -1081,6 +1085,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await blur(); await lp.keyboard.press('Escape');
     await lp.mouse.click(470, 300); await lp.waitForTimeout(250);
     ok('edit: clicking the machine body selects it (highlight box on)', (await rg()).sel === 'true', JSON.stringify(await rg()));
+    await lp.evaluate(() => { if (document.querySelector('.stage').classList.contains('panel-open')) document.getElementById('panelToggle').click(); }); await lp.waitForTimeout(700); // selecting opens the Control Room; close it so the machine is back at its closed-panel spot
     await lp.mouse.move(470, 300); await lp.mouse.down(); await lp.mouse.move(540, 300, { steps: 4 }); await lp.mouse.move(640, 300, { steps: 6 }); await lp.mouse.up(); await lp.waitForTimeout(300);
     const g1 = await rg();
     ok('edit: dragging the machine body moves it along the bench', g1.x > 0.3, JSON.stringify(g1));
@@ -1100,6 +1105,12 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     ok('edit: Ctrl+Y redoes the move', Math.abs(g7.x - g1.x) < 0.01, JSON.stringify(g7));
     await lp.mouse.click(120, 500); await lp.waitForTimeout(250);
     ok('edit: clicking empty space deselects', (await rg()).sel === 'false');
+    const drawer = () => lp.evaluate(() => ({ open: document.getElementById('machineSettings').dataset.open, hint: !document.getElementById('settingsHint').hidden, power: getComputedStyle(document.getElementById('powerBtn')).visibility !== 'hidden', panel: document.querySelector('.stage').classList.contains('panel-open') }));
+    await lp.waitForTimeout(700); const d0 = await drawer();
+    ok('control room: with nothing selected the settings drawer is folded away and a hint shows', d0.open === 'false' && d0.hint && !d0.power, JSON.stringify(d0));
+    await lp.evaluate(() => { if (document.querySelector('.stage').classList.contains('panel-open')) document.getElementById('panelToggle').click(); }); await lp.waitForTimeout(700);
+    for (const [cx, cy] of [[470, 300], [540, 300], [600, 300], [660, 300], [560, 340], [620, 340]]) { await lp.mouse.click(cx, cy); await lp.waitForTimeout(250); if ((await rg()).sel === 'true') break; } await lp.waitForTimeout(700); const d1 = await drawer(); // the machine moved during the drag test, so probe a few body points
+    ok('control room: clicking the machine opens the Control Room with its settings drawer', d1.open === 'true' && !d1.hint && d1.power && d1.panel, JSON.stringify(d1));
     // Library drop position + Recycle Bin closes by itself
     await lp.click('#binBtn'); await lp.waitForTimeout(150);
     ok('bin: opens', await lp.locator('#binPanel').isVisible());

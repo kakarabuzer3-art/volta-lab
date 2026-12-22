@@ -1115,14 +1115,14 @@ tabButtons.forEach((btn, i) => {
   });
 });
 function isPanelOpen() { return stageEl.classList.contains('panel-open'); }
-function setPanel(open: boolean, tab?: TabId) {
+function setPanel(open: boolean, tab?: TabId, focus = true) {
   const was = isPanelOpen();
   const focusWasInside = controlPanel.contains(document.activeElement);
   if (tab) selectTab(tab);
   stageEl.classList.toggle('panel-open', open);
   panelToggle.setAttribute('aria-expanded', String(open));
   panelToggle.setAttribute('aria-label', open ? 'Close controls panel' : 'Controls');
-  if (open && (!was || tab)) $('panelClose').focus({ preventScroll: true }); // opening: focus lands inside the panel (its tab row is hidden: the Control Room is a single console)
+  if (open && focus && (!was || tab)) $('panelClose').focus({ preventScroll: true }); // opening: focus lands inside the panel (its tab row is hidden: the Control Room is a single console)
   else if (!open && was && focusWasInside) panelToggle.focus({ preventScroll: true });              // closing: never leave focus in a hidden panel
 }
 panelToggle.addEventListener('click', () => setPanel(!isPanelOpen()));
@@ -1193,15 +1193,19 @@ const history = new History<EditAction>();
 const ROTATE_STEP = THREE.MathUtils.degToRad(15);
 const MOVE_X = 22, MOVE_Z_MIN = -16, MOVE_Z_MAX = 16; // the machine can go almost anywhere on the large lab floor
 const rig = { x: 0, z: 0, yaw: 0 };
-let machineSelected = false;
+let machineSelected = true; // the unit starts selected, so its settings are open the first time the Control Room opens
 const selState = document.getElementById('selState'), selRotL = document.getElementById('selRotL') as HTMLButtonElement | null, selRotR = document.getElementById('selRotR') as HTMLButtonElement | null;
 const selDelete = document.getElementById('selDelete') as HTMLButtonElement | null, undoBtn = document.getElementById('undoBtn') as HTMLButtonElement | null, redoBtn = document.getElementById('redoBtn') as HTMLButtonElement | null;
 function refreshEditUi() {
   canvas.dataset.machineSelected = String(machineSelected && labPlaced);
   canvas.dataset.rigX = rig.x.toFixed(3); canvas.dataset.rigZ = rig.z.toFixed(3); canvas.dataset.rigYaw = rig.yaw.toFixed(4);
   const live = machineSelected && labPlaced;
-  if (selState) selState.textContent = !labPlaced ? 'Machine is in the Recycle Bin.' : live ? 'Volta V-415 selected. Drag it to move, R to rotate, Delete to bin.' : 'Click the machine to select it.';
+  if (selState) selState.textContent = !labPlaced ? 'In the Recycle Bin.' : live ? 'Volta V-415 selected.' : 'Click the machine to select it.';
   for (const b of [selRotL, selRotR, selDelete]) if (b) b.disabled = !live;
+  // The settings drawer belongs to the selected machine: it opens under the Library / Arrange row on select and folds away otherwise.
+  const drawer = document.getElementById('machineSettings'), hint = document.getElementById('settingsHint');
+  if (drawer) { drawer.dataset.open = String(live); drawer.toggleAttribute('inert', !live); drawer.setAttribute('aria-hidden', String(!live)); }
+  if (hint) hint.hidden = live || !labPlaced;
   if (undoBtn) undoBtn.disabled = !history.canUndo;
   if (redoBtn) redoBtn.disabled = !history.canRedo;
 }
@@ -1291,7 +1295,15 @@ canvas.addEventListener('pointermove', (event) => {
     if (hoverTip < 0 && !raycaster.intersectObjects([powerButtonGroup, dialGroup, modeGroup], true).length && pickBody()) canvas.style.cursor = 'grab'; // the hand: this can be picked up and moved
   }
 });
+/** After a click or drag on the machine: bring the Control Room up with its settings drawer in view. */
+function showMachineSettings() {
+  if (!isPanelOpen()) setPanel(true, 'controls', false);
+  const drawer = document.getElementById('machineSettings');
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.setTimeout(() => drawer?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }), 120);
+}
 function finishBodyPointer(event: PointerEvent) {
+  if (bodyDrag && event.pointerId === bodyDrag.id && event.type === 'pointerup') showMachineSettings();
   if (bodyDrag && event.pointerId === bodyDrag.id) {
     const d = bodyDrag; bodyDrag = null; canvas.style.cursor = 'grab'; // still the hand: the pointer is on the machine it just moved
     if (d.moved && event.type === 'pointerup' && (d.fromX !== rig.x || d.fromZ !== rig.z)) { history.push({ kind: 'move', from: { x: d.fromX, z: d.fromZ }, to: { x: rig.x, z: rig.z } }); refreshEditUi(); announce('Machine moved. Ctrl+Z undoes it.'); }
@@ -1490,10 +1502,13 @@ interface VoltaLabApi {
   snapshot: () => Snapshot;
   attachLoad: (load: Load, reversed?: boolean) => void;
   detachLoad: () => void;
+  /** Selects the machine (opens its settings drawer), as clicking it does. */
+  selectMachine: () => void;
   loads: { resistiveLoad: typeof resistiveLoad; inductiveLoad: typeof inductiveLoad; capacitiveLoad: typeof capacitiveLoad; rlcLoad: typeof rlcLoad; acInputSupplyLoad: typeof acInputSupplyLoad; dcMotorLoad: typeof dcMotorLoad; dcModuleLoad: typeof dcModuleLoad };
 }
 (window as unknown as { voltaLab: VoltaLabApi }).voltaLab = {
   engine,
+  selectMachine: () => setSelected(true),
   snapshot: () => engine.snapshot(),
   // Validated at the API boundary: an invalid load throws a RangeError naming the parameter and is NOT attached.
   // Goes through the same coordinator as the Load Lab UI (validation, own frozen copy, refused while the leads touch).
