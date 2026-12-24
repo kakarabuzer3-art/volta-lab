@@ -55,7 +55,7 @@ export function initLabDock(hooks: LabDockHooks): LabDock | null {
   const msg = el('dockMsg'), libCard = el('dockLibrary'), extraHost = el('dockExtras'), benchHost = el('dockBenchExtras'), binExtraHost = el('binExtras');
   if (!dock || !sceneWrap || !binBtn || !binPanel || !placeBtn || !removeBtn || !inLabRow || !binCount || !binEmpty || !binItem || !restoreBtn || !deleteBtn || !msg || !libCard || !extraHost || !benchHost || !binExtraHost) return null;
 
-  const voltaArt = el('dockLibrary')?.querySelector<HTMLElement>('.lib-art'); if (voltaArt) voltaArt.innerHTML = ART.volta;
+  const voltaArt = el('dockLibrary')?.querySelector<HTMLElement>('.lib-art'); if (voltaArt && !voltaArt.querySelector('img')) voltaArt.innerHTML = ART.volta; // the card normally carries a real render of the machine
   const binClose = el<HTMLButtonElement>('binCloseBtn');
 
   type ItemState = { placed: boolean; binned: boolean };

@@ -680,3 +680,23 @@ body:has(#sceneCanvas[data-lab-placed="false"]) .empty-hint { display: block; }
 .drawer-title { display: flex; align-items: center; gap: 8px; padding: 2px 4px; font-size: var(--fs-small); color: var(--text-secondary); }
 .drawer-title strong { color: var(--text-primary); letter-spacing: 0.04em; }
 @media (prefers-reduced-motion: reduce) { .settings-drawer { transition: none; } }
+
+/* ------------------------------------------------------------ Control Room v4: photo card + one slim arrange toolbar */
+.room-top { grid-template-columns: 1fr; gap: 10px; }
+.library-card { display: grid; gap: 0; padding: 0; border: 0; background: none; }
+.room-top .lib-card { position: relative; display: grid; grid-template-columns: 1fr; gap: 0; padding: 0; overflow: hidden; border: 1px solid #2f4a5c; border-radius: 14px; background: #0b121b; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35); transition: border-color 0.18s ease, transform 0.18s ease; }
+.room-top .lib-card:hover { border-color: var(--c-cyan, #60c7f2); background: #0b121b; transform: translateY(-1px); }
+.room-top .lib-card:active { cursor: grabbing; }
+.room-top .lib-art { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; overflow: hidden; }
+.room-top .lib-photo { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; pointer-events: none; user-select: none; }
+.room-top .lib-card .dock-name { display: grid; gap: 2px; padding: 10px 12px 12px; border-top: 1px solid #1e2f3d; background: linear-gradient(180deg, #101c28, #0c1520); }
+.room-top .lib-card .dock-name b { font-size: var(--fs-body, 14px); letter-spacing: 0.01em; }
+.room-top .lib-card .dock-name small { color: var(--text-secondary); font-size: var(--fs-small); }
+.room-top .lib-card .dock-btn { position: absolute; top: 8px; right: 8px; min-height: 28px; padding: 0 10px; border-radius: 999px; background: rgba(8, 14, 22, 0.78); backdrop-filter: blur(4px); font-size: var(--fs-small); }
+.room-top .inspector-card { padding: 6px; border: 1px solid #2f4a5c; border-radius: 12px; background: linear-gradient(180deg, #101c28, #0c1520); }
+.room-top .sel-actions { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.room-top .room-btn { min-height: 38px; border-color: transparent; background: transparent; }
+.room-top .room-btn:hover:not(:disabled) { background: #172536; border-color: #3b566b; }
+.room-top .room-danger:hover:not(:disabled) { background: #2a1519; border-color: #7a3a43; color: #ff8d98; }
+.settings-hint { padding: 8px 12px; text-align: center; border-style: solid; border-color: #243646; background: #0d1620; }
+.drawer-title span:not(.room-led) { display: none; }

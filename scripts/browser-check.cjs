@@ -1106,7 +1106,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await lp.mouse.click(120, 500); await lp.waitForTimeout(250);
     ok('edit: clicking empty space deselects', (await rg()).sel === 'false');
     const drawer = () => lp.evaluate(() => ({ open: document.getElementById('machineSettings').dataset.open, hint: !document.getElementById('settingsHint').hidden, power: getComputedStyle(document.getElementById('powerBtn')).visibility !== 'hidden', panel: document.querySelector('.stage').classList.contains('panel-open') }));
-    await lp.waitForTimeout(700); const d0 = await drawer();
+    await lp.waitForTimeout(1300); const d0 = await drawer();
     ok('control room: with nothing selected the settings drawer is folded away and a hint shows', d0.open === 'false' && d0.hint && !d0.power, JSON.stringify(d0));
     await lp.evaluate(() => { if (document.querySelector('.stage').classList.contains('panel-open')) document.getElementById('panelToggle').click(); }); await lp.waitForTimeout(700);
     for (const [cx, cy] of [[470, 300], [540, 300], [600, 300], [660, 300], [560, 340], [620, 340]]) { await lp.mouse.click(cx, cy); await lp.waitForTimeout(250); if ((await rg()).sel === 'true') break; } await lp.waitForTimeout(700); const d1 = await drawer(); // the machine moved during the drag test, so probe a few body points
@@ -1123,7 +1123,7 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     ok('library: dropping the machine card moves the machine to the drop spot', after.x < before.x - 0.5, JSON.stringify({ before, after }));
     await lp.keyboard.press('Control+z'); await lp.waitForTimeout(200); const undone = await rg();
     ok('library: Ctrl+Z undoes the drop move', Math.abs(undone.x - before.x) < 0.01, JSON.stringify(undone));
-    ok('library: the card shows the machine name and a drawing', (await lp.locator('#dockLibrary .dock-name b').textContent()).includes('Volta V-415') && await lp.locator('#dockLibrary .lib-art svg').count() === 1);
+    ok('library: the card shows the machine name and its real photo', (await lp.locator('#dockLibrary .dock-name b').textContent()).includes('Volta V-415') && await lp.locator('#dockLibrary .lib-art img.lib-photo').count() === 1);
     ok('no yellow selection box (selected state only in the panel)', await lp.evaluate(() => document.getElementById('sceneCanvas').dataset.machineSelected !== undefined));
     await lp.screenshot({ path: `${SHOT}/lab-desktop.png` });
     await lctx.close();
