@@ -1123,6 +1123,8 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     ok('library: dropping the card while the unit is already in the lab adds an extra unit (the main unit stays put)', (await lp.evaluate(() => window.voltaLab.extraCount())) === 1 && Math.abs(after.x - before.x) < 0.001, JSON.stringify({ before, after }));
     await dragTo('#dockLibrary .dock-name', [700, 560]);
     ok('library: a second drop adds another extra unit (as many as the user wants)', (await lp.evaluate(() => window.voltaLab.extraCount())) === 2);
+    ok('extra units: after dropping again and again no two units overlap (each drop lands on free space)', (await lp.evaluate(() => window.voltaLab.unitsOverlap())) === false);
+    ok('extra units: a copy carries both leads like the first unit', (await lp.evaluate(() => window.voltaLab.extraHasLeads(0) && window.voltaLab.extraHasLeads(1))) === true);
     await lp.keyboard.press('Delete'); await lp.waitForTimeout(250);
     ok('extra unit: it is selected after the drop and Delete removes just that copy', (await lp.evaluate(() => window.voltaLab.extraCount())) === 1 && (await rg()).placed === 'true');
     ok('library: the card shows the machine name and its real photo', (await lp.locator('#dockLibrary .dock-name b').textContent()).includes('Volta V-415') && await lp.locator('#dockLibrary .lib-art img.lib-photo').count() === 1);

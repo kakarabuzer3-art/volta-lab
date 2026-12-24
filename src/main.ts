@@ -127,7 +127,25 @@ scene.add(keyLight);
 scene.add(keyLight.target);
 const KEY_OFFSET = new THREE.Vector3(4.2, 5.5, 6);
 /** The shadow-casting light travels with the machine so its shadow stays sharp wherever it stands. */
-function followMachineWithLight() { keyLight.position.copy(machine.position).add(KEY_OFFSET); keyLight.target.position.copy(machine.position); keyLight.target.updateMatrixWorld(); }
+interface ExtraUnit { group: THREE.Group; lights: THREE.PointLight[] }
+const extraUnits: ExtraUnit[] = [];
+/** The shadow-casting light (and its shadow box) covers every unit in the lab, so all of them are lit the same way. */
+function updateKeyRig() {
+  let minX = machine.position.x, maxX = minX, minZ = machine.position.z, maxZ = minZ;
+  for (const u of extraUnits) { const p = u.group.position; minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); }
+  const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2, h = Math.max(maxX - minX, maxZ - minZ) / 2 + 4.6;
+  keyLight.position.set(cx + KEY_OFFSET.x, KEY_OFFSET.y, cz + KEY_OFFSET.z); keyLight.target.position.set(cx, 0, cz); keyLight.target.updateMatrixWorld();
+  const c = keyLight.shadow.camera;
+  if (c.right !== h) { c.left = -h; c.right = h; c.top = h; c.bottom = -h; c.far = 18 + h; c.updateProjectionMatrix(); }
+}
+/** The three accent lights that give the unit its look (cool rim, warm side, front fill) stand at the same place relative to EVERY unit. */
+const UNIT_LIGHTS: Array<{ color: string; intensity: number; dist: number; off: [number, number, number] }> = [
+  { color: '#4688bd', intensity: 13, dist: 8, off: [2.6, 1.7, -1.6] },
+  { color: '#d78452', intensity: 10, dist: 6, off: [-2.9, 1.2, 1.2] },
+  { color: '#9ab7cc', intensity: 22, dist: 9, off: [0, 1, 5.3] },
+];
+function placeUnitLights(lights: THREE.PointLight[], x: number, z: number) { lights.forEach((l, i) => l.position.set(x + UNIT_LIGHTS[i].off[0], UNIT_LIGHTS[i].off[1], z + UNIT_LIGHTS[i].off[2])); }
+function followMachineWithLight() { placeUnitLights([rimLight, warmLight, frontFill], machine.position.x, machine.position.z); updateKeyRig(); }
 const rimLight = new THREE.PointLight('#4688bd', 18, 8, 2);
 rimLight.position.set(2.6, 1.7, -1.6);
 scene.add(rimLight);
@@ -1214,10 +1232,8 @@ function setSelected(value: boolean) { machineSelected = value && labPlaced; sel
 
 // Extra units: the library card can be dropped on the lab again and again; every drop adds another unit.
 // They are static copies of the Volta unit (they move, turn and delete on their own, but have no leads and no simulation yet).
-interface ExtraUnit { group: THREE.Group }
-const extraUnits: ExtraUnit[] = [];
 let selectedExtra: ExtraUnit | null = null;
-const MAX_EXTRAS = 12;
+const MAX_EXTRAS = 5; // 6 units in all: every unit carries its own three accent lights
 function floorPointAt(cx: number, cy: number): THREE.Vector3 | null {
   const rect = canvas.getBoundingClientRect();
   mouse.x = ((cx - rect.left) / rect.width) * 2 - 1; mouse.y = -((cy - rect.top) / rect.height) * 2 + 1;
@@ -1239,22 +1255,100 @@ function cloneMachineStatic(): THREE.Group {
   });
   return g;
 }
+// ---- Footprints: no two units may overlap. A unit's leads (cables and tips) count as part of the space it takes. ----
+interface Rect { x: number; z: number; hx: number; hz: number; yaw: number }
+const LOCAL_RECTS: Rect[] = (() => {
+  const box = new THREE.Box3().setFromObject(machine), px = machine.position.x, pz = machine.position.z;
+  const body: Rect = { x: (box.min.x + box.max.x) / 2 - px, z: (box.min.z + box.max.z) / 2 - pz, hx: (box.max.x - box.min.x) / 2 + 0.1, hz: (box.max.z - box.min.z) / 2 + 0.1, yaw: 0 };
+  const front = box.max.z - pz, z0 = front - 0.5, z1 = Math.max(front, 1.32) + 0.5;
+  return [body, { x: 0, z: (z0 + z1) / 2, hx: 3.15, hz: (z1 - z0) / 2, yaw: 0 }]; // second rectangle = the lead zone in front of the unit
+})();
+function rectsAt(x: number, z: number, yaw: number): Rect[] {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  return LOCAL_RECTS.map((r) => ({ x: x + r.x * c + r.z * s, z: z - r.x * s + r.z * c, hx: r.hx, hz: r.hz, yaw }));
+}
+function rectsOverlap(a: Rect, b: Rect): boolean { // separating-axis test for two rotated rectangles
+  const axes: Array<[number, number]> = [[Math.cos(a.yaw), -Math.sin(a.yaw)], [Math.sin(a.yaw), Math.cos(a.yaw)], [Math.cos(b.yaw), -Math.sin(b.yaw)], [Math.sin(b.yaw), Math.cos(b.yaw)]];
+  const ax = (r: Rect): Array<[number, number]> => [[Math.cos(r.yaw), -Math.sin(r.yaw)], [Math.sin(r.yaw), Math.cos(r.yaw)]];
+  const aa = ax(a), bb = ax(b), dx = b.x - a.x, dz = b.z - a.z;
+  for (const [nx, nz] of axes) {
+    const ra = a.hx * Math.abs(nx * aa[0][0] + nz * aa[0][1]) + a.hz * Math.abs(nx * aa[1][0] + nz * aa[1][1]);
+    const rb = b.hx * Math.abs(nx * bb[0][0] + nz * bb[0][1]) + b.hz * Math.abs(nx * bb[1][0] + nz * bb[1][1]);
+    if (Math.abs(dx * nx + dz * nz) >= ra + rb) return false;
+  }
+  return true;
+}
+type Mover = ExtraUnit | 'main' | 'new';
+function obstaclesFor(mover: Mover): Rect[] {
+  const out: Rect[] = [];
+  if (mover !== 'main' && labPlaced) {
+    out.push(...rectsAt(rig.x, rig.z, rig.yaw));
+    for (let i = 0; i < 2; i++) { const t = tipGroups[i].position; out.push({ x: t.x, z: t.z, hx: 0.5, hz: 0.5, yaw: 0 }); } // the main unit's real lead tips
+  }
+  for (const u of extraUnits) if (u !== mover) out.push(...rectsAt(u.group.position.x, u.group.position.z, u.group.rotation.y));
+  return out;
+}
+function poseFree(mover: Mover, x: number, z: number, yaw: number): boolean {
+  const mine = rectsAt(x, z, yaw), obs = obstaclesFor(mover);
+  return !mine.some((m) => obs.some((o) => rectsOverlap(m, o)));
+}
+/** The free place nearest to (x, z): the spot itself when it is free, otherwise rings of candidates that grow outwards. */
+function freeSpot(mover: Mover, x: number, z: number, yaw: number): { x: number; z: number } | null {
+  const cl = (px: number, pz: number) => ({ x: THREE.MathUtils.clamp(px, -MOVE_X, MOVE_X), z: THREE.MathUtils.clamp(pz, MOVE_Z_MIN, MOVE_Z_MAX) });
+  const first = cl(x, z);
+  if (poseFree(mover, first.x, first.z, yaw)) return first;
+  for (let r = 0.5; r <= 44; r += 0.5) {
+    const n = Math.max(12, Math.round(r * 8));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2, wx = x + Math.cos(a) * r, wz = z + Math.sin(a) * r * 2.2, p = cl(wx, wz); // front/back steps count double, so units line up side by side first
+      if (Math.abs(p.x - wx) > 1e-6 || Math.abs(p.z - wz) > 1e-6) continue; // never squeeze against the wall of the lab
+      if (poseFree(mover, p.x, p.z, yaw)) return p;
+    }
+  }
+  return null;
+}
+function anyUnitsOverlap(): boolean {
+  const all: Rect[][] = []; if (labPlaced) all.push(rectsAt(rig.x, rig.z, rig.yaw));
+  for (const u of extraUnits) all.push(rectsAt(u.group.position.x, u.group.position.z, u.group.rotation.y));
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) if (all[i].some((a) => all[j].some((b) => rectsOverlap(a, b)))) return true;
+  return false;
+}
+function setExtraPos(u: ExtraUnit, x: number, z: number) { u.group.position.set(x, 0, z); placeUnitLights(u.lights, x, z); updateKeyRig(); }
+/** The two leads of a copy, resting in front of it exactly as on the main unit (a copy has no live simulation). */
+function addStaticLeads(g: THREE.Group) {
+  for (let i = 0; i < 2; i++) {
+    const tip = tipGroups[i].clone(true), src: THREE.Object3D[] = [], dst: THREE.Object3D[] = [];
+    tipGroups[i].traverse((o) => src.push(o)); tip.traverse((o) => dst.push(o));
+    const helpers: THREE.Object3D[] = [tipRings[i].ring, tipRings[i].glow, tipTargets[i]]; // hover ring + hit sphere belong to the live unit only
+    dst.filter((_, k) => helpers.includes(src[k])).forEach((o) => o.parent?.remove(o));
+    tip.position.copy(tipPositions[i]); tip.rotation.set(0, 0, 0);
+    const s0 = cableStartPositions[i], e0 = tipPositions[i], sag = Math.min(0.33, Math.abs(e0.x - s0.x) * 0.075);
+    const curve = new THREE.QuadraticBezierCurve3(s0.clone(), new THREE.Vector3((s0.x + e0.x) / 2, (s0.y + e0.y) / 2 - sag, (s0.z + e0.z) / 2 - 0.23), e0.clone());
+    const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 42, 0.052, 10, false), cableMaterials[i]);
+    cable.castShadow = true; cable.userData.copyCable = true;
+    g.add(cable); g.add(tip);
+  }
+}
 function addCopyAt(cx: number, cy: number): boolean {
   const hit = floorPointAt(cx, cy);
   if (!hit) return false;
-  if (extraUnits.length >= MAX_EXTRAS) { announce(`The lab holds ${MAX_EXTRAS} extra units at most.`); return true; }
-  const g = cloneMachineStatic();
-  g.position.set(THREE.MathUtils.clamp(hit.x, -MOVE_X, MOVE_X), 0, THREE.MathUtils.clamp(hit.z, MOVE_Z_MIN, MOVE_Z_MAX)); g.rotation.set(0, 0, 0);
+  if (extraUnits.length >= MAX_EXTRAS) { announce(`The lab holds ${MAX_EXTRAS + 1} units at most.`); return true; }
+  const spot = freeSpot('new', hit.x, hit.z, 0); // the unit takes the nearest place where no other equipment (or its leads) stands
+  if (!spot) { announce('There is no free space left in the lab for another unit.'); return true; }
+  const g = cloneMachineStatic(); addStaticLeads(g);
+  g.rotation.set(0, 0, 0);
+  const lights = UNIT_LIGHTS.map((d) => { const l = new THREE.PointLight(d.color, d.intensity, d.dist, 2); scene.add(l); return l; });
   scene.add(g);
-  const unit = { group: g }; extraUnits.push(unit);
+  const unit: ExtraUnit = { group: g, lights }; extraUnits.push(unit); setExtraPos(unit, spot.x, spot.z);
   setSelected(false); selectedExtra = unit; refreshEditUi();
-  announce(`Extra unit ${extraUnits.length} placed. It is a static copy: no leads or simulation yet. Drag to move, R turns it, Delete removes it.`);
+  const moved = Math.hypot(spot.x - hit.x, spot.z - hit.z) > 0.6;
+  announce(`Unit ${extraUnits.length + 1} placed${moved ? ' on the nearest free space' : ''}. It looks like the first unit but has no live simulation yet. Drag to move, R turns it, Delete removes it.`);
   return true;
 }
 function removeExtra(u: ExtraUnit) {
-  scene.remove(u.group);
-  u.group.traverse((o) => { const m = o as THREE.Mesh; const mat = m.isMesh ? (m.material as THREE.MeshBasicMaterial) : null; if (mat && mat.map instanceof THREE.CanvasTexture && mat.map !== displayTexture) { mat.map.dispose(); mat.dispose(); } });
-  extraUnits.splice(extraUnits.indexOf(u), 1);
+  scene.remove(u.group); u.lights.forEach((l) => scene.remove(l)); updateKeyRig();
+  u.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.userData.copyCable) m.geometry.dispose(); const mat = m.isMesh ? (m.material as THREE.MeshBasicMaterial) : null; if (mat && mat.map instanceof THREE.CanvasTexture && mat.map !== displayTexture) { mat.map.dispose(); mat.dispose(); } });
+  extraUnits.splice(extraUnits.indexOf(u), 1); updateKeyRig();
   if (selectedExtra === u) selectedExtra = null;
   refreshEditUi();
 }
@@ -1300,8 +1394,13 @@ function rotateRigTo(yaw: number) {
   refreshEditUi();
 }
 function rotateBy(step: number) {
-  if (selectedExtra) { selectedExtra.group.rotation.y += step; announce('Extra unit turned.'); return; }
+  if (selectedExtra) {
+    const u = selectedExtra, yaw = u.group.rotation.y + step;
+    if (!poseFree(u, u.group.position.x, u.group.position.z, yaw)) { announce('No room to turn here. Move the unit away from the other equipment first.'); return; }
+    u.group.rotation.y = yaw; announce('Unit turned.'); return;
+  }
   if (!labPlaced) return;
+  if (!poseFree('main', rig.x, rig.z, rig.yaw + step)) { announce('No room to turn here. Move the unit away from the other equipment first.'); return; }
   const from = rig.yaw; rotateRigTo(from + step); history.push({ kind: 'rotate', from, to: rig.yaw }); refreshEditUi();
   announce(`Machine rotated to ${Math.round(THREE.MathUtils.radToDeg(rig.yaw)) % 360}°.`);
 }
@@ -1335,7 +1434,7 @@ selDelete?.addEventListener('click', deleteSelected);
 undoBtn?.addEventListener('click', undo);
 redoBtn?.addEventListener('click', redo);
 // Pointer: press on the machine body selects it and, once the pointer has moved, drags it across the bench. A press on empty space deselects (unless it was an orbit drag).
-let bodyDrag: { id: number; downX: number; downY: number; kx: number; ky: number; moved: boolean; fromX: number; fromZ: number; extra: ExtraUnit | null } | null = null;
+let bodyDrag: { id: number; downX: number; downY: number; kx: number; ky: number; moved: boolean; fromX: number; fromZ: number; lx: number; lz: number; extra: ExtraUnit | null } | null = null;
 const dragRight = new THREE.Vector3(), dragForward = new THREE.Vector3();
 let emptyDown: { x: number; y: number } | null = null;
 function pickBody(): THREE.Intersection | undefined {
@@ -1360,7 +1459,7 @@ canvas.addEventListener('pointerdown', (event) => {
     const kx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, canvas.clientHeight);
     const sinElev = THREE.MathUtils.clamp(Math.abs(camera.position.y - grabbed.point.y) / dist, 0.22, 1);
     const from = extra ? extra.group.position : { x: rig.x, z: rig.z };
-    bodyDrag = { id: event.pointerId, downX: event.clientX, downY: event.clientY, kx, ky: kx / sinElev, moved: false, fromX: from.x, fromZ: from.z, extra };
+    bodyDrag = { id: event.pointerId, downX: event.clientX, downY: event.clientY, kx, ky: kx / sinElev, moved: false, fromX: from.x, fromZ: from.z, lx: from.x, lz: from.z, extra };
     if (extra) { setSelected(false); selectedExtra = extra; refreshEditUi(); } else setSelected(true);
     lockPointer(event); // the camera must not orbit while the machine is being held
     canvas.style.cursor = 'grabbing';
@@ -1375,7 +1474,11 @@ canvas.addEventListener('pointermove', (event) => {
       camera.getWorldDirection(dragForward); dragForward.y = 0; dragForward.normalize();
       const dx = (event.clientX - bodyDrag.downX) * bodyDrag.kx, dy = (event.clientY - bodyDrag.downY) * bodyDrag.ky;
       const nx = THREE.MathUtils.clamp(bodyDrag.fromX + dragRight.x * dx - dragForward.x * dy, -MOVE_X, MOVE_X), nz = THREE.MathUtils.clamp(bodyDrag.fromZ + dragRight.z * dx - dragForward.z * dy, MOVE_Z_MIN, MOVE_Z_MAX);
-      if (bodyDrag.extra) bodyDrag.extra.group.position.set(nx, 0, nz); else moveRigTo(nx, nz);
+      const mover: Mover = bodyDrag.extra ?? 'main', yaw = bodyDrag.extra ? bodyDrag.extra.group.rotation.y : rig.yaw;
+      let px = bodyDrag.lx, pz = bodyDrag.lz; // units never go into each other: the unit slides along what it touches, or stops
+      if (poseFree(mover, nx, nz, yaw)) { px = nx; pz = nz; } else if (poseFree(mover, nx, pz, yaw)) px = nx; else if (poseFree(mover, px, nz, yaw)) pz = nz;
+      bodyDrag.lx = px; bodyDrag.lz = pz;
+      if (bodyDrag.extra) setExtraPos(bodyDrag.extra, px, pz); else moveRigTo(px, pz);
       canvas.style.cursor = 'grabbing';
     }
     return;
@@ -1396,7 +1499,7 @@ function finishBodyPointer(event: PointerEvent) {
   if (bodyDrag && event.pointerId === bodyDrag.id && event.type === 'pointerup' && !bodyDrag.extra) showMachineSettings();
   if (bodyDrag && event.pointerId === bodyDrag.id) {
     const d = bodyDrag; bodyDrag = null; canvas.style.cursor = 'grab'; // still the hand: the pointer is on the machine it just moved
-    if (d.extra) { if (d.moved && event.type === 'pointercancel') d.extra.group.position.set(d.fromX, 0, d.fromZ); }
+    if (d.extra) { if (d.moved && event.type === 'pointercancel') setExtraPos(d.extra, d.fromX, d.fromZ); }
     else if (d.moved && event.type === 'pointerup' && (d.fromX !== rig.x || d.fromZ !== rig.z)) { history.push({ kind: 'move', from: { x: d.fromX, z: d.fromZ }, to: { x: rig.x, z: rig.z } }); refreshEditUi(); announce('Machine moved. Ctrl+Z undoes it.'); }
     else if (d.moved && event.type === 'pointercancel') moveRigTo(d.fromX, d.fromZ);
   } else if (emptyDown && event.type === 'pointerup' && Math.hypot(event.clientX - emptyDown.x, event.clientY - emptyDown.y) < 5) setSelected(false);
@@ -1597,12 +1700,16 @@ interface VoltaLabApi {
   /** Selects the machine (opens its settings drawer), as clicking it does. */
   selectMachine: () => void;
   extraCount: () => number;
+  unitsOverlap: () => boolean;
+  extraHasLeads: (index: number) => boolean;
   loads: { resistiveLoad: typeof resistiveLoad; inductiveLoad: typeof inductiveLoad; capacitiveLoad: typeof capacitiveLoad; rlcLoad: typeof rlcLoad; acInputSupplyLoad: typeof acInputSupplyLoad; dcMotorLoad: typeof dcMotorLoad; dcModuleLoad: typeof dcModuleLoad };
 }
 (window as unknown as { voltaLab: VoltaLabApi }).voltaLab = {
   engine,
   selectMachine: () => setSelected(true),
   extraCount: () => extraUnits.length,
+  unitsOverlap: () => anyUnitsOverlap(),
+  extraHasLeads: (index) => !!extraUnits[index] && extraUnits[index].group.children.filter((c) => (c as THREE.Mesh).isMesh && c.userData.copyCable).length === 2,
   snapshot: () => engine.snapshot(),
   // Validated at the API boundary: an invalid load throws a RangeError naming the parameter and is NOT attached.
   // Goes through the same coordinator as the Load Lab UI (validation, own frozen copy, refused while the leads touch).
