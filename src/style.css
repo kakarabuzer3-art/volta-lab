@@ -711,3 +711,11 @@ body:has(#sceneCanvas[data-lab-placed="false"]) .empty-hint { display: block; }
 .room-top .lib-card .dock-name small { font-size: var(--fs-small); }
 .room-top .lib-card .dock-btn { top: 50%; right: 8px; transform: translateY(-50%); min-height: 26px; padding: 0 8px; }
 @media (max-width: 700px) { .room-top .lib-card .dock-name small { display: block; } }
+
+/* ------------------------------------------------------------ Control Room v6: the machine card is a small upright tile, not a flat strip */
+.room-top .library-card { display: grid; justify-items: center; }
+.room-top .lib-card { width: 196px; grid-template-columns: 1fr; text-align: center; border-radius: 14px; }
+.room-top .lib-art { width: 100%; height: auto; aspect-ratio: 4 / 3; border-right: 0; border-bottom: 1px solid #1e2f3d; }
+.room-top .lib-card .dock-name { padding: 8px 8px 10px; justify-items: center; gap: 2px; background: linear-gradient(180deg, #101c28, #0c1520); }
+.room-top .lib-card .dock-name b { font-size: var(--fs-small); line-height: 1.25; }
+.room-top .lib-card .dock-btn { top: 6px; right: 6px; transform: none; min-height: 24px; padding: 0 8px; }
