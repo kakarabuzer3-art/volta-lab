@@ -22,6 +22,8 @@ export interface LabDockHooks {
   readonly remove: () => void;
   /** Place or move the Volta unit to the spot under the pointer (client pixels). Returns true when it handled the drop. */
   readonly dropAt?: (clientX: number, clientY: number) => boolean;
+  /** Add another (static) copy of the unit at the spot under the pointer. Returns true when it handled the drop. */
+  readonly dropCopy?: (clientX: number, clientY: number) => boolean;
   readonly announce: (text: string) => void;
   readonly extras?: readonly ExtraItem[];
 }
@@ -97,7 +99,6 @@ export function initLabDock(hooks: LabDockHooks): LabDock | null {
     inLabRow!.hidden = !u.placed;
     placeBtn!.disabled = u.placed;
     placeBtn!.textContent = u.placed ? 'In the lab' : 'Place in lab';
-    libCard!.classList.toggle('is-used', u.placed);
     binItem!.hidden = !u.binned;
     for (const x of extras) {
       const s = st(x.id), r = rows.get(x.id) as NonNullable<ReturnType<typeof rows.get>>;
@@ -123,9 +124,9 @@ export function initLabDock(hooks: LabDockHooks): LabDock | null {
   /** A library card was dropped on the lab at (x, y): place it there, or move it there when it is already on the bench. */
   function dropIn(id: string, x: number, y: number): void {
     if (id !== UNIT_ID || !hooks.dropAt) { place(id, 'tray'); return; }
-    const was = st(UNIT_ID).placed;
-    if (!was) place(UNIT_ID, 'tray');
-    if (hooks.dropAt(x, y)) say(was ? `${UNIT_NAME} moved to where you dropped it.` : `${UNIT_NAME} placed where you dropped it.`);
+    if (st(UNIT_ID).placed) { if (hooks.dropCopy) hooks.dropCopy(x, y); return; } // the unit is already on the bench: every further drop adds another unit
+    place(UNIT_ID, 'tray');
+    if (hooks.dropAt(x, y)) say(`${UNIT_NAME} placed where you dropped it.`);
   }
   function remove(id: string): void {
     const s = st(id);

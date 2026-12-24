@@ -1165,6 +1165,7 @@ const labDock = initLabDock({
     refreshEditUi(); setSelected(true);
     return true;
   },
+  dropCopy: (cx, cy) => addCopyAt(cx, cy),
   extras: [
   ],
 });
@@ -1209,7 +1210,54 @@ function refreshEditUi() {
   if (undoBtn) undoBtn.disabled = !history.canUndo;
   if (redoBtn) redoBtn.disabled = !history.canRedo;
 }
-function setSelected(value: boolean) { machineSelected = value && labPlaced; refreshEditUi(); }
+function setSelected(value: boolean) { machineSelected = value && labPlaced; selectedExtra = null; refreshEditUi(); }
+
+// Extra units: the library card can be dropped on the lab again and again; every drop adds another unit.
+// They are static copies of the Volta unit (they move, turn and delete on their own, but have no leads and no simulation yet).
+interface ExtraUnit { group: THREE.Group }
+const extraUnits: ExtraUnit[] = [];
+let selectedExtra: ExtraUnit | null = null;
+const MAX_EXTRAS = 12;
+function floorPointAt(cx: number, cy: number): THREE.Vector3 | null {
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = ((cx - rect.left) / rect.width) * 2 - 1; mouse.y = -((cy - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hit = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -GROUND_TOP_Y), new THREE.Vector3());
+  return hit && hit.distanceTo(camera.position) <= 30 ? hit : null;
+}
+function cloneMachineStatic(): THREE.Group {
+  const g = machine.clone(true);
+  const from: THREE.Object3D[] = [], to: THREE.Object3D[] = [];
+  machine.traverse((o) => from.push(o)); g.traverse((o) => to.push(o));
+  from.forEach((o, i) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.material === displayPlane.material) { // a frozen picture of the screen, so a copy never shows the live readout of the main unit
+      const c = document.createElement('canvas'); c.width = displayCanvas.width; c.height = displayCanvas.height;
+      c.getContext('2d')!.drawImage(displayCanvas, 0, 0);
+      (to[i] as THREE.Mesh).material = new THREE.MeshBasicMaterial({ map: sharpen(new THREE.CanvasTexture(c)), toneMapped: false });
+    }
+  });
+  return g;
+}
+function addCopyAt(cx: number, cy: number): boolean {
+  const hit = floorPointAt(cx, cy);
+  if (!hit) return false;
+  if (extraUnits.length >= MAX_EXTRAS) { announce(`The lab holds ${MAX_EXTRAS} extra units at most.`); return true; }
+  const g = cloneMachineStatic();
+  g.position.set(THREE.MathUtils.clamp(hit.x, -MOVE_X, MOVE_X), 0, THREE.MathUtils.clamp(hit.z, MOVE_Z_MIN, MOVE_Z_MAX)); g.rotation.set(0, 0, 0);
+  scene.add(g);
+  const unit = { group: g }; extraUnits.push(unit);
+  setSelected(false); selectedExtra = unit; refreshEditUi();
+  announce(`Extra unit ${extraUnits.length} placed. It is a static copy: no leads or simulation yet. Drag to move, R turns it, Delete removes it.`);
+  return true;
+}
+function removeExtra(u: ExtraUnit) {
+  scene.remove(u.group);
+  u.group.traverse((o) => { const m = o as THREE.Mesh; const mat = m.isMesh ? (m.material as THREE.MeshBasicMaterial) : null; if (mat && mat.map instanceof THREE.CanvasTexture && mat.map !== displayTexture) { mat.map.dispose(); mat.dispose(); } });
+  extraUnits.splice(extraUnits.indexOf(u), 1);
+  if (selectedExtra === u) selectedExtra = null;
+  refreshEditUi();
+}
 // Selection ring: a steady dashed ring on the floor around the machine while it is selected. It shrinks away when the selection is cleared.
 const selectionRing = new THREE.Group();
 selectionRing.visible = false; scene.add(selectionRing);
@@ -1226,12 +1274,13 @@ function buildSelectionRing() {
   ringBuilt = true;
 }
 function updateSelectionRing(dt: number) {
-  const want = machineSelected && labPlaced ? 1 : 0;
+  const want = (machineSelected && labPlaced) || selectedExtra ? 1 : 0;
   ringGrow += (want - ringGrow) * Math.min(1, dt * (reduceMotion ? 60 : 9));
   if (ringGrow < 0.01) { selectionRing.visible = false; return; }
   if (!ringBuilt) buildSelectionRing();
   selectionRing.visible = true;
-  selectionRing.position.set(machine.position.x, GROUND_TOP_Y + 0.02, machine.position.z);
+  const at = selectedExtra ? selectedExtra.group.position : machine.position;
+  selectionRing.position.set(at.x, GROUND_TOP_Y + 0.02, at.z);
   selectionRing.scale.setScalar(0.6 + 0.4 * ringGrow);
   selectionRing.children.forEach((c) => { ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.95 * ringGrow; });
 }
@@ -1251,11 +1300,15 @@ function rotateRigTo(yaw: number) {
   refreshEditUi();
 }
 function rotateBy(step: number) {
+  if (selectedExtra) { selectedExtra.group.rotation.y += step; announce('Extra unit turned.'); return; }
   if (!labPlaced) return;
   const from = rig.yaw; rotateRigTo(from + step); history.push({ kind: 'rotate', from, to: rig.yaw }); refreshEditUi();
   announce(`Machine rotated to ${Math.round(THREE.MathUtils.radToDeg(rig.yaw)) % 360}°.`);
 }
-function deleteSelected() { if (machineSelected && labPlaced) labDock?.remove('volta'); }
+function deleteSelected() {
+  if (selectedExtra) { removeExtra(selectedExtra); announce('Extra unit removed (copies cannot be undone yet).'); return; }
+  if (machineSelected && labPlaced) labDock?.remove('volta');
+}
 function undo() {
   const a = history.undo();
   if (!a) { announce('Nothing to undo.'); return; }
@@ -1282,23 +1335,33 @@ selDelete?.addEventListener('click', deleteSelected);
 undoBtn?.addEventListener('click', undo);
 redoBtn?.addEventListener('click', redo);
 // Pointer: press on the machine body selects it and, once the pointer has moved, drags it across the bench. A press on empty space deselects (unless it was an orbit drag).
-let bodyDrag: { id: number; downX: number; downY: number; k: number; moved: boolean; fromX: number; fromZ: number } | null = null;
+let bodyDrag: { id: number; downX: number; downY: number; kx: number; ky: number; moved: boolean; fromX: number; fromZ: number; extra: ExtraUnit | null } | null = null;
 const dragRight = new THREE.Vector3(), dragForward = new THREE.Vector3();
 let emptyDown: { x: number; y: number } | null = null;
 function pickBody(): THREE.Intersection | undefined {
   raycaster.setFromCamera(mouse, camera);
-  return raycaster.intersectObject(machine, true)[0];
+  const targets: THREE.Object3D[] = extraUnits.map((u) => u.group); if (labPlaced) targets.push(machine);
+  return raycaster.intersectObjects(targets, true)[0];
+}
+/** Which unit a hit belongs to: an extra unit, or null for the main (simulated) unit. */
+function unitOf(hit: THREE.Intersection): ExtraUnit | null {
+  for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) { const u = extraUnits.find((e) => e.group === o); if (u) return u; }
+  return null;
 }
 canvas.addEventListener('pointerdown', (event) => {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   setMouse(event);
-  const grabbed = labPlaced ? pickBody() : undefined;
+  const grabbed = pickBody();
   if (grabbed) {
-    // Steady 1:1 drag: world units per screen pixel at the machine's distance, so the machine follows the pointer
-    // at the same speed from any camera angle (a ray-plane hit explodes when the camera is nearly level with the grab point).
-    const k = (2 * camera.position.distanceTo(machine.position) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, canvas.clientHeight);
-    bodyDrag = { id: event.pointerId, downX: event.clientX, downY: event.clientY, k, moved: false, fromX: rig.x, fromZ: rig.z };
-    setSelected(true);
+    // True 1:1 drag. Sideways: world units per pixel at the distance of the point that was grabbed. Up / down the screen moves the unit
+    // towards / away from the camera on the floor, so that is scaled by how steeply the camera looks down at the grab point.
+    const extra = unitOf(grabbed);
+    const dist = Math.max(0.5, camera.position.distanceTo(grabbed.point));
+    const kx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, canvas.clientHeight);
+    const sinElev = THREE.MathUtils.clamp(Math.abs(camera.position.y - grabbed.point.y) / dist, 0.22, 1);
+    const from = extra ? extra.group.position : { x: rig.x, z: rig.z };
+    bodyDrag = { id: event.pointerId, downX: event.clientX, downY: event.clientY, kx, ky: kx / sinElev, moved: false, fromX: from.x, fromZ: from.z, extra };
+    if (extra) { setSelected(false); selectedExtra = extra; refreshEditUi(); } else setSelected(true);
     lockPointer(event); // the camera must not orbit while the machine is being held
     canvas.style.cursor = 'grabbing';
   } else emptyDown = { x: event.clientX, y: event.clientY };
@@ -1310,8 +1373,9 @@ canvas.addEventListener('pointermove', (event) => {
       camera.updateMatrixWorld();
       dragRight.setFromMatrixColumn(camera.matrixWorld, 0); dragRight.y = 0; dragRight.normalize();
       camera.getWorldDirection(dragForward); dragForward.y = 0; dragForward.normalize();
-      const dx = (event.clientX - bodyDrag.downX) * bodyDrag.k, dy = (event.clientY - bodyDrag.downY) * bodyDrag.k;
-      moveRigTo(THREE.MathUtils.clamp(bodyDrag.fromX + dragRight.x * dx - dragForward.x * dy, -MOVE_X, MOVE_X), THREE.MathUtils.clamp(bodyDrag.fromZ + dragRight.z * dx - dragForward.z * dy, MOVE_Z_MIN, MOVE_Z_MAX));
+      const dx = (event.clientX - bodyDrag.downX) * bodyDrag.kx, dy = (event.clientY - bodyDrag.downY) * bodyDrag.ky;
+      const nx = THREE.MathUtils.clamp(bodyDrag.fromX + dragRight.x * dx - dragForward.x * dy, -MOVE_X, MOVE_X), nz = THREE.MathUtils.clamp(bodyDrag.fromZ + dragRight.z * dx - dragForward.z * dy, MOVE_Z_MIN, MOVE_Z_MAX);
+      if (bodyDrag.extra) bodyDrag.extra.group.position.set(nx, 0, nz); else moveRigTo(nx, nz);
       canvas.style.cursor = 'grabbing';
     }
     return;
@@ -1329,10 +1393,11 @@ function showMachineSettings() {
   window.setTimeout(() => drawer?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }), 120);
 }
 function finishBodyPointer(event: PointerEvent) {
-  if (bodyDrag && event.pointerId === bodyDrag.id && event.type === 'pointerup') showMachineSettings();
+  if (bodyDrag && event.pointerId === bodyDrag.id && event.type === 'pointerup' && !bodyDrag.extra) showMachineSettings();
   if (bodyDrag && event.pointerId === bodyDrag.id) {
     const d = bodyDrag; bodyDrag = null; canvas.style.cursor = 'grab'; // still the hand: the pointer is on the machine it just moved
-    if (d.moved && event.type === 'pointerup' && (d.fromX !== rig.x || d.fromZ !== rig.z)) { history.push({ kind: 'move', from: { x: d.fromX, z: d.fromZ }, to: { x: rig.x, z: rig.z } }); refreshEditUi(); announce('Machine moved. Ctrl+Z undoes it.'); }
+    if (d.extra) { if (d.moved && event.type === 'pointercancel') d.extra.group.position.set(d.fromX, 0, d.fromZ); }
+    else if (d.moved && event.type === 'pointerup' && (d.fromX !== rig.x || d.fromZ !== rig.z)) { history.push({ kind: 'move', from: { x: d.fromX, z: d.fromZ }, to: { x: rig.x, z: rig.z } }); refreshEditUi(); announce('Machine moved. Ctrl+Z undoes it.'); }
     else if (d.moved && event.type === 'pointercancel') moveRigTo(d.fromX, d.fromZ);
   } else if (emptyDown && event.type === 'pointerup' && Math.hypot(event.clientX - emptyDown.x, event.clientY - emptyDown.y) < 5) setSelected(false);
   emptyDown = null;
@@ -1531,11 +1596,13 @@ interface VoltaLabApi {
   detachLoad: () => void;
   /** Selects the machine (opens its settings drawer), as clicking it does. */
   selectMachine: () => void;
+  extraCount: () => number;
   loads: { resistiveLoad: typeof resistiveLoad; inductiveLoad: typeof inductiveLoad; capacitiveLoad: typeof capacitiveLoad; rlcLoad: typeof rlcLoad; acInputSupplyLoad: typeof acInputSupplyLoad; dcMotorLoad: typeof dcMotorLoad; dcModuleLoad: typeof dcModuleLoad };
 }
 (window as unknown as { voltaLab: VoltaLabApi }).voltaLab = {
   engine,
   selectMachine: () => setSelected(true),
+  extraCount: () => extraUnits.length,
   snapshot: () => engine.snapshot(),
   // Validated at the API boundary: an invalid load throws a RangeError naming the parameter and is NOT attached.
   // Goes through the same coordinator as the Load Lab UI (validation, own frozen copy, refused while the leads touch).

@@ -719,3 +719,12 @@ body:has(#sceneCanvas[data-lab-placed="false"]) .empty-hint { display: block; }
 .room-top .lib-card .dock-name { padding: 8px 8px 10px; justify-items: center; gap: 2px; background: linear-gradient(180deg, #101c28, #0c1520); }
 .room-top .lib-card .dock-name b { font-size: var(--fs-small); line-height: 1.25; }
 .room-top .lib-card .dock-btn { top: 6px; right: 6px; transform: none; min-height: 24px; padding: 0 8px; }
+
+/* ------------------------------------------------------------ Control Room v7: equipment tiles in a two-column grid (room for future equipment) */
+.room-top .library-card { grid-template-columns: 1fr 1fr; gap: 10px; justify-items: stretch; align-items: stretch; }
+.room-top .lib-card { width: auto; }
+.library-card .dock-extras:empty { display: none; }
+.lib-soon { display: grid; place-content: center; justify-items: center; gap: 2px; min-height: 120px; padding: 10px; border: 1px dashed #3b566b; border-radius: 14px; background: rgba(16, 28, 40, 0.5); color: var(--text-secondary); text-align: center; }
+.lib-soon b { font-size: var(--fs-small); color: var(--text-primary); }
+.lib-soon small { font-size: var(--fs-small); }
+.lib-soon-plus { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 4px; border: 1px dashed #3b566b; border-radius: 50%; font-size: 20px; line-height: 1; color: var(--text-secondary); }
