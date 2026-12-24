@@ -1210,6 +1210,33 @@ function refreshEditUi() {
   if (redoBtn) redoBtn.disabled = !history.canRedo;
 }
 function setSelected(value: boolean) { machineSelected = value && labPlaced; refreshEditUi(); }
+// Selection ring: a slowly turning dashed ring on the floor around the machine while it is selected. It shrinks away when the selection is cleared.
+const selectionRing = new THREE.Group();
+selectionRing.visible = false; scene.add(selectionRing);
+let ringBuilt = false, ringGrow = 0;
+function buildSelectionRing() {
+  const size = new THREE.Box3().setFromObject(machine).getSize(new THREE.Vector3());
+  const r = Math.max(size.x, size.z) * 0.62;
+  const mat = new THREE.MeshBasicMaterial({ color: 0x4be1ac, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false });
+  const SEG = 10, GAP = 0.32, arc = (Math.PI * 2) / SEG;
+  for (let i = 0; i < SEG; i++) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.955, r, 20, 1, i * arc, arc * (1 - GAP)), mat);
+    m.rotation.x = -Math.PI / 2; selectionRing.add(m);
+  }
+  ringBuilt = true;
+}
+function updateSelectionRing(dt: number, elapsed: number) {
+  const want = machineSelected && labPlaced ? 1 : 0;
+  ringGrow += (want - ringGrow) * Math.min(1, dt * (reduceMotion ? 60 : 9));
+  if (ringGrow < 0.01) { selectionRing.visible = false; return; }
+  if (!ringBuilt) buildSelectionRing();
+  selectionRing.visible = true;
+  selectionRing.position.set(machine.position.x, GROUND_TOP_Y + 0.02, machine.position.z);
+  selectionRing.scale.setScalar(0.6 + 0.4 * ringGrow);
+  selectionRing.rotation.y = reduceMotion ? 0 : -elapsed * 0.7;
+  selectionRing.children.forEach((c) => { ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.95 * ringGrow; });
+}
+
 function moveRigTo(x: number, z: number) {
   const dx = x - rig.x, dz = z - rig.z;
   rig.x = x; rig.z = z; machine.position.set(x, 0, z); followMachineWithLight();
@@ -1396,6 +1423,7 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.04);
   const elapsed = clock.elapsedTime;
   controls.update();
+  updateSelectionRing(dt, elapsed);
   updateTipVisuals(elapsed);
   const ease = reduceMotion ? 1 : 0; // reduced motion: switches jump to their position instead of easing
   rocker.rotation.x += (rockerTarget - rocker.rotation.x) * Math.max(ease, Math.min(1, dt * 18)); // smooth rocker tilt
