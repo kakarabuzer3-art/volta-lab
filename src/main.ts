@@ -1257,10 +1257,11 @@ function cloneMachineStatic(): THREE.Group {
 }
 // ---- Footprints: no two units may overlap. A unit's leads (cables and tips) count as part of the space it takes. ----
 interface Rect { x: number; z: number; hx: number; hz: number; yaw: number }
+const GAP = 0.45; // clear air kept around every unit: like in a real lab, equipment stands next to each other, never against each other
 const LOCAL_RECTS: Rect[] = (() => {
   const box = new THREE.Box3().setFromObject(machine), px = machine.position.x, pz = machine.position.z;
-  const body: Rect = { x: (box.min.x + box.max.x) / 2 - px, z: (box.min.z + box.max.z) / 2 - pz, hx: (box.max.x - box.min.x) / 2 + 0.1, hz: (box.max.z - box.min.z) / 2 + 0.1, yaw: 0 };
-  const front = box.max.z - pz, z0 = front - 0.5, z1 = Math.max(front, 1.32) + 0.5;
+  const body: Rect = { x: (box.min.x + box.max.x) / 2 - px, z: (box.min.z + box.max.z) / 2 - pz, hx: (box.max.x - box.min.x) / 2 + GAP, hz: (box.max.z - box.min.z) / 2 + GAP, yaw: 0 };
+  const front = box.max.z - pz, z0 = front - 0.5, z1 = Math.max(front, 1.32) + 0.65;
   return [body, { x: 0, z: (z0 + z1) / 2, hx: 3.15, hz: (z1 - z0) / 2, yaw: 0 }]; // second rectangle = the lead zone in front of the unit
 })();
 function rectsAt(x: number, z: number, yaw: number): Rect[] {
@@ -1306,6 +1307,16 @@ function freeSpot(mover: Mover, x: number, z: number, yaw: number): { x: number;
     }
   }
   return null;
+}
+/** Move from (fx,fz) towards (tx,tz) in small steps and stop at the first contact, then slide along the obstacle: a unit can neither enter another nor jump over it. */
+function slideTo(mover: Mover, fx: number, fz: number, tx: number, tz: number, yaw: number): { x: number; z: number } {
+  let x = fx, z = fz;
+  const steps = Math.max(1, Math.ceil(Math.hypot(tx - fx, tz - fz) / 0.2));
+  for (let i = 1; i <= steps; i++) {
+    const nx = fx + ((tx - fx) * i) / steps, nz = fz + ((tz - fz) * i) / steps;
+    if (poseFree(mover, nx, nz, yaw)) { x = nx; z = nz; } else if (poseFree(mover, nx, z, yaw)) x = nx; else if (poseFree(mover, x, nz, yaw)) z = nz; else break;
+  }
+  return { x, z };
 }
 function anyUnitsOverlap(): boolean {
   const all: Rect[][] = []; if (labPlaced) all.push(rectsAt(rig.x, rig.z, rig.yaw));
@@ -1475,8 +1486,7 @@ canvas.addEventListener('pointermove', (event) => {
       const dx = (event.clientX - bodyDrag.downX) * bodyDrag.kx, dy = (event.clientY - bodyDrag.downY) * bodyDrag.ky;
       const nx = THREE.MathUtils.clamp(bodyDrag.fromX + dragRight.x * dx - dragForward.x * dy, -MOVE_X, MOVE_X), nz = THREE.MathUtils.clamp(bodyDrag.fromZ + dragRight.z * dx - dragForward.z * dy, MOVE_Z_MIN, MOVE_Z_MAX);
       const mover: Mover = bodyDrag.extra ?? 'main', yaw = bodyDrag.extra ? bodyDrag.extra.group.rotation.y : rig.yaw;
-      let px = bodyDrag.lx, pz = bodyDrag.lz; // units never go into each other: the unit slides along what it touches, or stops
-      if (poseFree(mover, nx, nz, yaw)) { px = nx; pz = nz; } else if (poseFree(mover, nx, pz, yaw)) px = nx; else if (poseFree(mover, px, nz, yaw)) pz = nz;
+      const { x: px, z: pz } = slideTo(mover, bodyDrag.lx, bodyDrag.lz, nx, nz, yaw); // units never go into each other: the unit stops at contact and slides along it
       bodyDrag.lx = px; bodyDrag.lz = pz;
       if (bodyDrag.extra) setExtraPos(bodyDrag.extra, px, pz); else moveRigTo(px, pz);
       canvas.style.cursor = 'grabbing';
@@ -1701,6 +1711,8 @@ interface VoltaLabApi {
   selectMachine: () => void;
   extraCount: () => number;
   unitsOverlap: () => boolean;
+  pushExtraTowards: (index: number, x: number, z: number) => { x: number; z: number; overlap: boolean };
+  debugBounds: () => unknown;
   extraHasLeads: (index: number) => boolean;
   loads: { resistiveLoad: typeof resistiveLoad; inductiveLoad: typeof inductiveLoad; capacitiveLoad: typeof capacitiveLoad; rlcLoad: typeof rlcLoad; acInputSupplyLoad: typeof acInputSupplyLoad; dcMotorLoad: typeof dcMotorLoad; dcModuleLoad: typeof dcModuleLoad };
 }
@@ -1709,6 +1721,8 @@ interface VoltaLabApi {
   selectMachine: () => setSelected(true),
   extraCount: () => extraUnits.length,
   unitsOverlap: () => anyUnitsOverlap(),
+  pushExtraTowards: (index, x, z) => { const u = extraUnits[index], p = slideTo(u, u.group.position.x, u.group.position.z, x, z, u.group.rotation.y); setExtraPos(u, p.x, p.z); return { ...p, overlap: anyUnitsOverlap() }; },
+  debugBounds: () => { const f = (b: THREE.Box3) => [b.min.x, b.min.z, b.max.x, b.max.z]; return { local: LOCAL_RECTS, main: f(new THREE.Box3().setFromObject(machine)), extras: extraUnits.map((u) => ({ pos: u.group.position.toArray(), box: f(new THREE.Box3().setFromObject(u.group)) })) }; },
   extraHasLeads: (index) => !!extraUnits[index] && extraUnits[index].group.children.filter((c) => (c as THREE.Mesh).isMesh && c.userData.copyCable).length === 2,
   snapshot: () => engine.snapshot(),
   // Validated at the API boundary: an invalid load throws a RangeError naming the parameter and is NOT attached.

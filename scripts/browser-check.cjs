@@ -1124,6 +1124,8 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     await dragTo('#dockLibrary .dock-name', [700, 560]);
     ok('library: a second drop adds another extra unit (as many as the user wants)', (await lp.evaluate(() => window.voltaLab.extraCount())) === 2);
     ok('extra units: after dropping again and again no two units overlap (each drop lands on free space)', (await lp.evaluate(() => window.voltaLab.unitsOverlap())) === false);
+    { const pr = await lp.evaluate(() => { const m = window.voltaLab.debugBounds().main; return window.voltaLab.pushExtraTowards(0, (m[0] + m[2]) / 2, (m[1] + m[3]) / 2); });
+      ok('extra units: pushing a unit straight into another one stops it before contact (real-world collision)', pr.overlap === false, JSON.stringify(pr)); }
     ok('extra units: a copy carries both leads like the first unit', (await lp.evaluate(() => window.voltaLab.extraHasLeads(0) && window.voltaLab.extraHasLeads(1))) === true);
     await lp.keyboard.press('Delete'); await lp.waitForTimeout(250);
     ok('extra unit: it is selected after the drop and Delete removes just that copy', (await lp.evaluate(() => window.voltaLab.extraCount())) === 1 && (await rg()).placed === 'true');
