@@ -1722,7 +1722,7 @@ interface VoltaLabApi {
   extraCount: () => extraUnits.length,
   unitsOverlap: () => anyUnitsOverlap(),
   pushExtraTowards: (index, x, z) => { const u = extraUnits[index], p = slideTo(u, u.group.position.x, u.group.position.z, x, z, u.group.rotation.y); setExtraPos(u, p.x, p.z); return { ...p, overlap: anyUnitsOverlap() }; },
-  debugBounds: () => { const f = (b: THREE.Box3) => [b.min.x, b.min.z, b.max.x, b.max.z]; return { local: LOCAL_RECTS, main: f(new THREE.Box3().setFromObject(machine)), extras: extraUnits.map((u) => ({ pos: u.group.position.toArray(), box: f(new THREE.Box3().setFromObject(u.group)) })) }; },
+  debugBounds: () => { const f = (b: THREE.Box3) => [b.min.x, b.min.z, b.max.x, b.max.z]; return { tips: tipGroups.map((t) => [t.position.x, t.position.y, t.position.z, t.visible]), cables: cableMeshes.map((c) => c.visible), local: LOCAL_RECTS, main: f(new THREE.Box3().setFromObject(machine)), extras: extraUnits.map((u) => ({ pos: u.group.position.toArray(), box: f(new THREE.Box3().setFromObject(u.group)) })) }; },
   extraHasLeads: (index) => !!extraUnits[index] && extraUnits[index].group.children.filter((c) => (c as THREE.Mesh).isMesh && c.userData.copyCable).length === 2,
   snapshot: () => engine.snapshot(),
   // Validated at the API boundary: an invalid load throws a RangeError naming the parameter and is NOT attached.
