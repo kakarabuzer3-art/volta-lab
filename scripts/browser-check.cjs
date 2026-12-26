@@ -1127,6 +1127,18 @@ const txt2 = (pg, sel) => pg.evaluate((q) => (document.querySelector(q) || {}).t
     { const pr = await lp.evaluate(() => { const m = window.voltaLab.debugBounds().main; return window.voltaLab.pushExtraTowards(0, (m[0] + m[2]) / 2, (m[1] + m[3]) / 2); });
       ok('extra units: pushing a unit straight into another one stops it before contact (real-world collision)', pr.overlap === false, JSON.stringify(pr)); }
     ok('extra units: a copy carries both leads like the first unit', (await lp.evaluate(() => window.voltaLab.extraHasLeads(0) && window.voltaLab.extraHasLeads(1))) === true);
+    { // every copy is a complete, independent machine: own power, mode, dimmer and its own engine
+      await lp.evaluate(() => window.voltaLab.setUnit(1, { mode: 'DC', voltage: 300, power: true })); await lp.waitForTimeout(1200);
+      const c1 = await lp.evaluate(() => window.voltaLab.unit(1)), c0 = await lp.evaluate(() => window.voltaLab.unit(0));
+      ok('live copies: a copy powers on in DC at its own 300 V while the first unit stays off', c1.on && c1.mode === 'DC' && Math.abs(c1.snapshot.output.voltage - 300) < 1.5 && !c0.on && c0.snapshot.output.voltage < 1, JSON.stringify([c1.on, c1.mode, c1.snapshot.output.voltage, c0.on]));
+      await lp.evaluate(() => window.voltaLab.setUnit(2, { power: true, voltage: 400, touch: true })); await lp.waitForTimeout(1500);
+      const c2 = await lp.evaluate(() => window.voltaLab.unit(2)), c1b = await lp.evaluate(() => window.voltaLab.unit(1));
+      ok('live copies: touching the leads of one copy shorts only that copy (own engine, current limited)', c2.snapshot.inputs.connection === 'short' && c2.snapshot.output.currentA > 1 && c1b.snapshot.inputs.connection !== 'short', JSON.stringify([c2.snapshot.inputs.connection, c2.snapshot.output.currentA, c1b.snapshot.inputs.connection]));
+      const tip = await lp.evaluate(() => window.voltaLab.dragTip(1, 0, -2, 14));
+      const t1 = await lp.evaluate(() => window.voltaLab.unit(1).tips[0]);
+      ok('live copies: a copy lead can be moved on its own', Math.abs(t1[0] - tip[0]) < 0.01);
+      await lp.evaluate(() => { window.voltaLab.setUnit(1, { power: false, separate: true }); window.voltaLab.setUnit(2, { power: false, separate: true }); });
+    }
     await lp.keyboard.press('Delete'); await lp.waitForTimeout(250);
     ok('extra unit: it is selected after the drop and Delete removes just that copy', (await lp.evaluate(() => window.voltaLab.extraCount())) === 1 && (await rg()).placed === 'true');
     ok('library: the card shows the machine name and its real photo', (await lp.locator('#dockLibrary .dock-name b').textContent()).includes('Volta V-415') && await lp.locator('#dockLibrary .lib-art img.lib-photo').count() === 1);
